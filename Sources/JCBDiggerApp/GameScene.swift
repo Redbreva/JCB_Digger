@@ -1,0 +1,524 @@
+import AppKit
+import BBCController
+import BBCFrame
+import Foundation
+import JCBDiggerCore
+
+protocol GameSceneHost: AnyObject {
+    func toggleFullScreen()
+}
+
+private struct PictureBatch {
+    var batch: SpriteBatch
+    let px0: Float
+    let py0: Float
+    let sx: Float
+    let sy: Float
+
+    mutating func rect(x: Float, y: Float, w: Float, h: Float, color: RGBA) {
+        batch.rect(x: px0 + x * sx, y: py0 + y * sy, w: w * sx, h: h * sy, color: color)
+    }
+
+    mutating func border(x: Float, y: Float, w: Float, h: Float, t: Float, color: RGBA) {
+        rect(x: x, y: y, w: w, h: t, color: color)
+        rect(x: x, y: y + h - t, w: w, h: t, color: color)
+        rect(x: x, y: y, w: t, h: h, color: color)
+        rect(x: x + w - t, y: y, w: t, h: h, color: color)
+    }
+
+    mutating func text(_ s: String, x: Float, y: Float, size: Float, style: FontStyle = .mono, align: TextAlign = .left, color: RGBA) {
+        batch.text(s, x: px0 + x * sx, y: py0 + y * sy, size: size * sy, style: style, align: align, color: color)
+    }
+
+    mutating func sprite(_ name: String, x: Float, y: Float, w: Float, h: Float, color: RGBA = RGBA(1, 1, 1, 1)) {
+        batch.sprite(name, x: px0 + x * sx, y: py0 + y * sy, w: w * sx, h: h * sy, color: color)
+    }
+}
+
+final class GameScene {
+    static let picW: Float = 1024
+    static let picH: Float = 768
+    static let topHudH: Float = 44
+    static let botHudH: Float = 24
+
+    // Authentic BBC Micro MODE 2 / MODE 7 palette
+    static let bbcRed = color(1.0, 0.14, 0.14)
+    static let bbcGreen = color(0.10, 0.96, 0.30)
+    static let bbcYellow = color(1.0, 0.94, 0.10)
+    static let bbcBlue = color(0.18, 0.45, 1.0)
+    static let bbcMagenta = color(1.0, 0.16, 0.92)
+    static let bbcCyan = color(0.08, 0.96, 1.0)
+    static let bbcWhite = color(0.96, 0.98, 1.0)
+    static let bbcMuted = color(0.62, 0.70, 0.80)
+    static let panelBg = color(0.01, 0.02, 0.06, 0.92)
+    static let panelEdge = color(1.0, 0.88, 0.12, 0.95)
+
+    weak var host: GameSceneHost?
+    let renderer: Renderer
+    let audio: AudioEngine
+    let input: InputManager
+    let game: JCBDiggerGame
+    let fb = Mode2Framebuffer()
+    var controllerSession: BBCControllerSession { input.controllerSession }
+
+    var hostViewSize: CGSize = FrameLayout.logical
+    var stripRect: CGRect = FrameLayout.fit(FrameLayout.logical).strip
+    var stripHover: Int?
+    var animTime: Float = 0
+    var entryName: String = ""
+    var showBriefing = false
+
+    private var prevPausePressed = false
+    private var prevConfirmPressed = false
+    private var prevBackPressed = false
+
+    init(renderer: Renderer, audio: AudioEngine, input: InputManager, game: JCBDiggerGame = JCBDiggerGame()) {
+        self.renderer = renderer
+        self.audio = audio
+        self.input = input
+        self.game = game
+
+        input.onFKey = { [weak self] f in self?.pressKey(f) }
+        input.onStartOrConfirm = { [weak self] in self?.handleConfirm() }
+        input.onEscape = { [weak self] in self?.handleEscape() }
+        input.onTextCharacter = { [weak self] ch in
+            guard let self, self.game.mode == .highScoreEntry, self.entryName.count < 19 else { return }
+            self.entryName.append(ch)
+        }
+        input.onBackspace = { [weak self] in
+            guard let self, self.game.mode == .highScoreEntry, !self.entryName.isEmpty else { return }
+            self.entryName.removeLast()
+        }
+    }
+
+    func pauseIfPlaying() {
+        if game.mode == .playing || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear {
+            game.togglePause()
+        }
+    }
+
+    func handleConfirm() {
+        switch game.mode {
+        case .title:
+            showBriefing = false
+            game.startNewGame()
+        case .highScores, .controls:
+            showBriefing = false
+            game.returnToTitle()
+        case .gameOver:
+            game.startNewGame()
+        case .highScoreEntry:
+            let finalName = entryName.trimmingCharacters(in: .whitespaces)
+            game.submitHighScore(name: finalName)
+            entryName = ""
+            input.textEntryActive = false
+        case .paused:
+            controllerSession.clearPauseBanner()
+            game.togglePause()
+        default:
+            break
+        }
+    }
+
+    func handleEscape() {
+        switch game.mode {
+        case .playing, .dying, .islandClear, .stageClear:
+            game.togglePause()
+        case .paused:
+            controllerSession.clearPauseBanner()
+            game.togglePause()
+        case .highScores, .controls:
+            showBriefing = false
+            game.returnToTitle()
+        case .highScoreEntry:
+            game.submitHighScore(name: entryName)
+            entryName = ""
+            input.textEntryActive = false
+        default:
+            if showBriefing { showBriefing = false }
+        }
+    }
+
+    func pressKey(_ f: Int) {
+        switch f {
+        case 1: // PLAY / RESUME
+            showBriefing = false
+            if game.mode == .paused {
+                controllerSession.clearPauseBanner()
+                game.togglePause()
+            } else if game.mode == .title || game.mode == .gameOver || game.mode == .highScores || game.mode == .controls {
+                game.startNewGame()
+            }
+        case 2: // PAUSE
+            if game.mode == .playing || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear || game.mode == .paused {
+                game.togglePause()
+                if game.mode != .paused { controllerSession.clearPauseBanner() }
+            }
+        case 3: // SOUND
+            audio.enabled.toggle()
+        case 5: // HI-SCORES
+            if game.mode == .highScores {
+                game.returnToTitle()
+            } else if game.mode == .title || game.mode == .gameOver || game.mode == .controls {
+                showBriefing = false
+                game.showHighScores()
+            }
+        case 6: // CONTROLS
+            if game.mode == .controls {
+                game.returnToTitle()
+            } else if game.mode == .title || game.mode == .gameOver || game.mode == .highScores {
+                showBriefing = false
+                game.showControls()
+            }
+        case 7: // BRIEFING
+            if game.mode == .title || game.mode == .highScores || game.mode == .controls {
+                showBriefing.toggle()
+                if showBriefing { game.returnToTitle() }
+            }
+        case 8: // CONTROL (KEYS / JOYSTICK)
+            if game.mode == .title || game.mode == .paused {
+                _ = controllerSession.cycleMode()
+            }
+        case 10: // FULLSCRN
+            host?.toggleFullScreen()
+        case 11: // END GAME / TITLE
+            if game.mode == .playing || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear || game.mode == .paused || game.mode == .gameOver {
+                showBriefing = false
+                controllerSession.clearPauseBanner()
+                game.returnToTitle()
+            }
+        default:
+            break
+        }
+    }
+
+    func stripKeys() -> [StripKey] {
+        let isTitle = game.mode == .title
+        let isPlaying = game.mode == .playing || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear
+        let isPaused = game.mode == .paused
+        let f1Label = isPaused ? "RESUME" : "PLAY"
+        let f1State: StripKey.State = isPlaying ? .on : ((isTitle || isPaused || game.mode == .gameOver) ? .normal : .dim)
+        let f2State: StripKey.State = isPaused ? .on : (isPlaying ? .normal : .dim)
+        let f3State: StripKey.State = audio.enabled ? .on : .normal
+        let f5State: StripKey.State = game.mode == .highScores ? .on : ((isTitle || game.mode == .gameOver || game.mode == .controls) ? .normal : .dim)
+        let f6State: StripKey.State = game.mode == .controls ? .on : ((isTitle || game.mode == .gameOver || game.mode == .highScores) ? .normal : .dim)
+        let f7State: StripKey.State = showBriefing ? .on : (isTitle ? .normal : .dim)
+        let f8Available = (isTitle || isPaused) && controllerSession.canToggleF8
+        let f8State: StripKey.State = f8Available ? (controllerSession.f8IsHighlighted ? .on : .normal) : .dim
+        let f11State: StripKey.State = (isPlaying || isPaused || game.mode == .gameOver) ? .normal : .dim
+
+        return [
+            StripKey(label: "F1", title: f1Label, state: f1State),
+            StripKey(label: "F2", title: "PAUSE", status: isPaused ? "ON" : "", state: f2State),
+            StripKey(label: "F3", title: "SOUND", status: audio.enabled ? "ON" : "OFF", state: f3State),
+            StripKey(label: "F4", title: "MUSIC", status: "BBC", state: .dim),
+            StripKey(label: "F5", title: "HI-SCORES", state: f5State),
+            StripKey(label: "F6", title: "CONTROLS", state: f6State),
+            StripKey(label: "F7", title: "BRIEFING", state: f7State),
+            StripKey(label: "F8", title: "CONTROL", status: controllerSession.mode.title, state: f8State),
+            StripKey.unused(9),
+            StripKey(label: "F10", title: "FULLSCRN", state: .normal),
+            StripKey.endGame(isActiveGame: isPlaying || isPaused, state: f11State),
+            StripKey(label: "F12", title: "HI-RES", status: "BBC", state: .dim),
+        ]
+    }
+
+    private func pollControllerButtons(dt: Double) {
+        let isPlaying = game.mode == .playing || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear
+        let tickRes = controllerSession.tick(
+            dt: dt,
+            isPlaying: isPlaying,
+            isPaused: game.mode == .paused,
+            allowBatteryPopup: isPlaying || game.mode == .paused
+        )
+        if tickRes.shouldAutoPause && isPlaying {
+            pauseIfPlaying()
+        }
+        guard let pad = input.controllerMonitor.extendedGamepad else {
+            prevPausePressed = false
+            prevConfirmPressed = false
+            prevBackPressed = false
+            return
+        }
+        let pauseNow = pad.buttonMenu.isPressed || (pad.buttonOptions?.isPressed ?? false)
+        if pauseNow && !prevPausePressed {
+            if isPlaying || game.mode == .paused {
+                game.togglePause()
+                if game.mode != .paused { controllerSession.clearPauseBanner() }
+            }
+        }
+        prevPausePressed = pauseNow
+
+        let confirmNow = pad.buttonA.isPressed
+        if confirmNow && !prevConfirmPressed {
+            if game.mode == .title || game.mode == .paused || game.mode == .gameOver || game.mode == .highScores || game.mode == .controls {
+                handleConfirm()
+            }
+        }
+        prevConfirmPressed = confirmNow
+
+        let backNow = pad.buttonB.isPressed
+        if backNow && !prevBackPressed {
+            if game.mode == .highScores || game.mode == .controls {
+                handleEscape()
+            }
+        }
+        prevBackPressed = backNow
+    }
+
+    func update(dt: Double, into frame: FrameData) {
+        animTime += Float(dt)
+        pollControllerButtons(dt: dt)
+
+        let wasEntry = (game.mode == .highScoreEntry)
+        let inp = input.currentInput()
+        game.update(dt: dt, input: inp)
+
+        if game.mode == .highScoreEntry && !wasEntry {
+            entryName = ""
+            input.textEntryActive = true
+        } else if game.mode != .highScoreEntry && wasEntry {
+            input.textEntryActive = false
+        }
+
+        for snd in game.consumeSounds() {
+            audio.play(snd)
+        }
+        for hap in game.consumeHaptics() {
+            input.playHaptic(hap)
+        }
+        audio.setTitleMusic(game.mode == .title && !showBriefing)
+        input.updateLightBar(mode: game.mode)
+
+        buildFrame(frame)
+    }
+
+    private func buildFrame(_ frame: FrameData) {
+        frame.reset()
+        let fullW = max(1, Float(hostViewSize.width))
+        let fullH = max(1, Float(hostViewSize.height))
+        frame.overlayXform = SIMD4(0, 0, 1.0 / fullW, 1.0 / fullH)
+
+        let layout = FrameLayout.fit(hostViewSize)
+        let picRect = layout.picture
+        let sx = Float(picRect.width) / Self.picW
+        let sy = Float(picRect.height) / Self.picH
+        let px0 = Float(picRect.origin.x)
+        let py0 = Float(picRect.origin.y)
+
+        var p = PictureBatch(batch: SpriteBatch(atlas: renderer.atlas), px0: px0, py0: py0, sx: sx, sy: sy)
+
+        let inGameCanvas = (game.mode == .playing || game.mode == .paused || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear || game.mode == .gameOver)
+        if inGameCanvas {
+            fb.render(game: game)
+            frame.playfieldRGBA = fb.pixels
+            frame.showPlayfield = true
+        } else {
+            frame.showPlayfield = false
+            p.rect(x: 0, y: 0, w: Self.picW, h: Self.picH, color: color(0.0, 0.0, 0.04))
+        }
+
+        // Top 44 pt HUD & Bottom 24 pt HUD bars
+        p.rect(x: 0, y: Self.picH - Self.topHudH, w: Self.picW, h: Self.topHudH, color: color(0, 0, 0, 1))
+        p.rect(x: 0, y: Self.picH - Self.topHudH, w: Self.picW, h: 2, color: Self.bbcBlue)
+        p.rect(x: 0, y: 0, w: Self.picW, h: Self.botHudH, color: color(0, 0, 0, 1))
+        p.rect(x: 0, y: Self.botHudH - 2, w: Self.picW, h: 2, color: Self.bbcBlue)
+
+        // Top HUD text
+        let scoreStr = String(format: "SCORE %06d", game.score)
+        let highStr = String(format: "HIGH %06d", max(game.highScores.highest, game.score))
+        let stageStr = "STAGE \(game.stageDisplayNumber)  ISLAND \(game.islandIndex + 1)"
+        p.text(scoreStr, x: 24, y: Self.picH - 31, size: 22, align: .left, color: Self.bbcYellow)
+        p.text(highStr, x: Self.picW * 0.5, y: Self.picH - 31, size: 22, align: .center, color: Self.bbcCyan)
+        p.text(stageStr, x: Self.picW - 24, y: Self.picH - 31, size: 20, align: .right, color: Self.bbcGreen)
+
+        // Bottom HUD: spare lives (left), progress (centre), shovel/backhoe state (right)
+        if inGameCanvas {
+            let shownLives = min(5, max(0, game.spareLives))
+            p.text("LIVES", x: 20, y: 5, size: 13, align: .left, color: Self.bbcWhite)
+            for i in 0..<shownLives {
+                p.sprite("jcb_right", x: 86 + Float(i) * 32, y: 11, w: 26, h: 15)
+            }
+            p.text("CLEAR \(game.clearableRemaining)   MEANIES \(game.meaniesRemaining)",
+                   x: Self.picW * 0.5, y: 5, size: 13, align: .center, color: Self.bbcYellow)
+            let shovelText = game.player.frontShovelLowered ? "SHOVEL DOWN" : "SHOVEL UP"
+            let hoeText = game.player.rearBackhoeLowered ? "HOE DOWN" : "HOE UP"
+            p.text("\(shovelText) · \(hoeText)", x: Self.picW - 20, y: 5, size: 12, align: .right,
+                   color: (game.player.frontShovelLowered || game.player.rearBackhoeLowered) ? Self.bbcCyan : Self.bbcMuted)
+        } else {
+            p.text("ACORNSOFT · 1984", x: 20, y: 5, size: 12, align: .left, color: Self.bbcMuted)
+            p.text("AUTHENTIC BBC MICRO MODE 2 PORT", x: Self.picW * 0.5, y: 5, size: 12, align: .center, color: Self.bbcCyan)
+            p.text("v0.1 PREVIEW", x: Self.picW - 20, y: 5, size: 12, align: .right, color: Self.bbcMuted)
+        }
+
+        switch game.mode {
+        case .title:
+            if showBriefing {
+                drawBriefingPanel(&p)
+            } else {
+                drawTitleScreen(&p)
+            }
+        case .highScores:
+            drawHighScoresPanel(&p)
+        case .controls:
+            drawControlsPanel(&p)
+        case .highScoreEntry:
+            drawHighScoreEntryPanel(&p)
+        case .paused:
+            drawPausedOverlay(&p)
+        case .islandClear:
+            p.rect(x: 262, y: 330, w: 500, h: 108, color: Self.panelBg)
+            p.text("ISLAND CLEARED!", x: Self.picW * 0.5, y: 394, size: 30, style: .display, align: .center, color: Self.bbcYellow)
+            p.text("+1000 BONUS POINTS", x: Self.picW * 0.5, y: 350, size: 18, align: .center, color: Self.bbcGreen)
+        case .stageClear:
+            p.rect(x: 262, y: 330, w: 500, h: 108, color: Self.panelBg)
+            p.text("WAVE CLEARED!", x: Self.picW * 0.5, y: 394, size: 30, style: .display, align: .center, color: Self.bbcCyan)
+            p.text("NEXT STAGE READY", x: Self.picW * 0.5, y: 350, size: 18, align: .center, color: Self.bbcYellow)
+        case .gameOver:
+            p.rect(x: 282, y: 304, w: 460, h: 160, color: Self.panelBg)
+            p.border(x: 282, y: 304, w: 460, h: 160, t: 3, color: Self.bbcRed)
+            p.text("GAME OVER", x: Self.picW * 0.5, y: 404, size: 38, style: .display, align: .center, color: Self.bbcRed)
+            p.text(String(format: "FINAL SCORE  %06d", game.score), x: Self.picW * 0.5, y: 364, size: 20, align: .center, color: Self.bbcYellow)
+            p.text("PRESS SPACE OR F1 TO PLAY AGAIN", x: Self.picW * 0.5, y: 326, size: 14, align: .center, color: Self.bbcWhite)
+        default:
+            break
+        }
+
+        if controllerSession.showLowBatteryBanner {
+            BBCOverlay.drawLowBatteryBanner(
+                percent: controllerSession.lowBatteryToastPercent,
+                time: Double(animTime),
+                into: &p.batch
+            )
+        }
+
+        KeyStrip.draw(stripKeys(), into: &p.batch, strip: stripRect, hover: stripHover)
+        frame.overlay = p.batch.items
+    }
+
+    private func drawTitleScreen(_ p: inout PictureBatch) {
+        p.rect(x: 80, y: 530, w: 864, h: 150, color: Self.bbcBlue)
+        p.border(x: 80, y: 530, w: 864, h: 150, t: 4, color: Self.bbcYellow)
+        p.text("JCB DIGGER", x: Self.picW * 0.5, y: 586, size: 74, style: .display, align: .center, color: Self.bbcYellow)
+        p.text("ACORNSOFT  ·  BBC MICRO 1984  ·  PORT v0.1", x: Self.picW * 0.5, y: 548, size: 16, style: .mono, align: .center, color: Self.bbcWhite)
+
+        let tileY: Float = 382
+        for c in 0..<12 {
+            let tileName = (c == 0 || c == 11) ? "tile_sea" : ((c == 4 || c == 8) ? "tile_undergrowth" : "tile_grass")
+            p.sprite(tileName, x: 160 + Float(c) * 64, y: tileY, w: 64, h: 32)
+            if c > 0 && c < 11 {
+                p.sprite(c == 6 ? "tile_scrub" : "tile_grass", x: 160 + Float(c) * 64, y: tileY - 32, w: 64, h: 32)
+            }
+        }
+        let bob = sinf(animTime * 4.0) * 3.0
+        p.sprite("jcb_full", x: 350, y: 422 + bob, w: 192, h: 108)
+        p.sprite("hole_deep", x: 560, y: 374, w: 68, h: 42)
+        p.sprite("meanie_left", x: 690, y: 414 - bob, w: 64, h: 64)
+
+        p.text("Clear undergrowth, gravel & scrub with the front shovel.", x: Self.picW * 0.5, y: 286, size: 16, style: .mono, align: .center, color: Self.bbcCyan)
+        p.text("Dig pits with the rear backhoe - trap and bury the Meanies!", x: Self.picW * 0.5, y: 256, size: 16, style: .mono, align: .center, color: Self.bbcGreen)
+
+        let blink = sinf(animTime * 5.0) > -0.25
+        if blink {
+            p.text("PRESS SPACE OR F1 TO START", x: Self.picW * 0.5, y: 178, size: 22, style: .mono, align: .center, color: Self.bbcYellow)
+        }
+        p.text("F5 HI-SCORES   ·   F6 CONTROLS   ·   F7 BRIEFING", x: Self.picW * 0.5, y: 112, size: 14, style: .mono, align: .center, color: Self.bbcMuted)
+        p.text("ORIGINAL BY JONATHAN GRIFFITHS (1984)", x: Self.picW * 0.5, y: 64, size: 13, style: .mono, align: .center, color: Self.bbcWhite)
+    }
+
+    private func drawHighScoresPanel(_ p: inout PictureBatch) {
+        p.rect(x: 150, y: 112, w: 724, h: 540, color: Self.panelBg)
+        p.border(x: 150, y: 112, w: 724, h: 540, t: 3, color: Self.panelEdge)
+        p.text("TOP EIGHT DIGGERS", x: Self.picW * 0.5, y: 590, size: 32, style: .display, align: .center, color: Self.bbcYellow)
+        p.text("RANK   SCORE     STAGE   NAME", x: 220, y: 536, size: 16, style: .mono, align: .left, color: Self.bbcCyan)
+        for (i, e) in game.highScores.entries.prefix(8).enumerated() {
+            let y = Float(492 - i * 44)
+            let line = String(format: " %d.    %06d     %2d     %@", i + 1, e.score, e.level ?? 1, e.name)
+            p.text(line, x: 220, y: y, size: 18, style: .mono, align: .left, color: i == 0 ? Self.bbcYellow : Self.bbcWhite)
+        }
+        p.text("PRESS SPACE, ESC OR F5 TO RETURN", x: Self.picW * 0.5, y: 134, size: 14, style: .mono, align: .center, color: Self.bbcMuted)
+    }
+
+    private func drawHighScoreEntryPanel(_ p: inout PictureBatch) {
+        p.rect(x: 172, y: 220, w: 680, h: 320, color: Self.panelBg)
+        p.border(x: 172, y: 220, w: 680, h: 320, t: 3, color: Self.bbcYellow)
+        p.text("CONGRATULATIONS!", x: Self.picW * 0.5, y: 472, size: 34, style: .display, align: .center, color: Self.bbcYellow)
+        p.text("YOUR SCORE IS IN THE TOP EIGHT", x: Self.picW * 0.5, y: 422, size: 17, style: .mono, align: .center, color: Self.bbcCyan)
+        p.text(String(format: "%06d", game.score), x: Self.picW * 0.5, y: 374, size: 28, style: .mono, align: .center, color: Self.bbcGreen)
+        p.text("ENTER YOUR NAME:", x: Self.picW * 0.5, y: 324, size: 15, style: .mono, align: .center, color: Self.bbcWhite)
+        p.rect(x: 280, y: 266, w: 464, h: 42, color: color(0.06, 0.08, 0.16, 1))
+        p.border(x: 280, y: 266, w: 464, h: 42, t: 2, color: Self.bbcCyan)
+        let cursor = sinf(animTime * 6.0) > 0 ? "_" : ""
+        p.text(entryName + cursor, x: 298, y: 277, size: 20, style: .mono, align: .left, color: Self.bbcYellow)
+        p.text("PRESS RETURN TO SAVE", x: Self.picW * 0.5, y: 234, size: 13, style: .mono, align: .center, color: Self.bbcMuted)
+    }
+
+    private func drawControlsPanel(_ p: inout PictureBatch) {
+        p.rect(x: 112, y: 104, w: 800, h: 556, color: Self.panelBg)
+        p.border(x: 112, y: 104, w: 800, h: 556, t: 3, color: Self.bbcCyan)
+        p.text("CONTROLS", x: Self.picW * 0.5, y: 604, size: 34, style: .display, align: .center, color: Self.bbcYellow)
+
+        let rows: [(String, String)] = [
+            ("MOVE LEFT / RIGHT", "Z / X  ·  ← / →  ·  A / D"),
+            ("MOVE UP / DOWN", ": / /  ·  ↑ / ↓  ·  W / S"),
+            ("FRONT SHOVEL (CLEAR / FILL / SCOOP)", "SHIFT  OR  E"),
+            ("REAR BACKHOE (DIG / DEEPEN PIT)", "SPACE"),
+            ("PAUSE / RESUME", "P  ·  DELETE  ·  F2"),
+            ("SOUND ON / OFF", "Q  ·  F3"),
+            ("CONTROLLER MOVE", "D-PAD OR LEFT STICK"),
+            ("CONTROLLER SHOVEL / BACKHOE", "A / X  ·  B / R1 / R2"),
+        ]
+        for (i, row) in rows.enumerated() {
+            let y = Float(540 - i * 44)
+            p.text(row.0, x: 156, y: y, size: 14, style: .mono, align: .left, color: Self.bbcCyan)
+            p.text(row.1, x: 868, y: y, size: 14, style: .mono, align: .right, color: Self.bbcWhite)
+        }
+
+        let ctrlStatus = controllerSession.statusText(showNoController: true)
+        p.text(ctrlStatus, x: Self.picW * 0.5, y: 162, size: 16, style: .mono, align: .center, color: Self.bbcGreen)
+        p.text("PRESS SPACE, ESC OR F6 TO RETURN", x: Self.picW * 0.5, y: 124, size: 14, style: .mono, align: .center, color: Self.bbcMuted)
+    }
+
+    private func drawBriefingPanel(_ p: inout PictureBatch) {
+        p.rect(x: 112, y: 104, w: 800, h: 556, color: Self.panelBg)
+        p.border(x: 112, y: 104, w: 800, h: 556, t: 3, color: Self.bbcGreen)
+        p.text("FIELD BRIEFING", x: Self.picW * 0.5, y: 604, size: 32, style: .display, align: .center, color: Self.bbcYellow)
+
+        let lines: [(String, RGBA)] = [
+            ("Clear all overgrowth across two islands while dodging Meanies.", Self.bbcWhite),
+            ("TERRAIN SCORING (FRONT SHOVEL LOWERED):", Self.bbcCyan),
+            ("  ·  Undergrowth            20 pts", Self.bbcGreen),
+            ("  ·  Gravel / Stones        30 pts", Self.bbcGreen),
+            ("  ·  Scrub / Thistles       40 pts", Self.bbcGreen),
+            ("  ·  Entire Island Clear  1000 pts", Self.bbcYellow),
+            ("ELIMINATING MEANIES:", Self.bbcCyan),
+            ("  ·  Dig a 3-stage deep pit behind you with the backhoe (SPACE).", Self.bbcWhite),
+            ("  ·  When a Meanie falls in, lower your shovel and bury it!", Self.bbcWhite),
+            ("  ·  Or scoop a roaming Meanie and dump it in the sea.", Self.bbcWhite),
+            ("  ·  Bury/Drown: 100 / 150 / 200 / 250 / 300 pts by stage.", Self.bbcYellow),
+            ("Extra JCB life awarded once at 1,500 points (3 starting lives).", Self.bbcMagenta),
+        ]
+        for (i, pair) in lines.enumerated() {
+            let y = Float(544 - i * 33)
+            p.text(pair.0, x: 156, y: y, size: 15, style: .mono, align: .left, color: pair.1)
+        }
+        p.text("PRESS F7 OR ESC TO RETURN", x: Self.picW * 0.5, y: 124, size: 14, style: .mono, align: .center, color: Self.bbcMuted)
+    }
+
+    private func drawPausedOverlay(_ p: inout PictureBatch) {
+        p.rect(x: 242, y: 274, w: 540, h: 220, color: Self.panelBg)
+        p.border(x: 242, y: 274, w: 540, h: 220, t: 3, color: Self.bbcYellow)
+        p.text("PAUSED", x: Self.picW * 0.5, y: 424, size: 42, style: .display, align: .center, color: Self.bbcYellow)
+        switch controllerSession.pauseBanner {
+        case .disconnected:
+            p.text("CONTROLLER DISCONNECTED", x: Self.picW * 0.5, y: 382, size: 14, style: .mono, align: .center, color: Self.bbcRed)
+        case .reconnected:
+            p.text("CONTROLLER RECONNECTED", x: Self.picW * 0.5, y: 382, size: 14, style: .mono, align: .center, color: Self.bbcGreen)
+        case .none:
+            break
+        }
+        let status = controllerSession.statusText(showNoController: true)
+        p.text(status, x: Self.picW * 0.5, y: 344, size: 14, style: .mono, align: .center, color: Self.bbcGreen)
+        p.text("F1 / P / A: RESUME   ·   F11: END GAME", x: Self.picW * 0.5, y: 298, size: 14, style: .mono, align: .center, color: Self.bbcWhite)
+    }
+}

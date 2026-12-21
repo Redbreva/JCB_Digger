@@ -1,0 +1,5 @@
+/.build
+.DS_Store
+assets/AppIcon.png
+assets/AppIcon.icns
+docs/*.png
