@@ -560,14 +560,8 @@ final class GameScene {
             return game.mapCells[row * JCBDiggerGame.mapWidth + col]
         }
 
-        func tileSpriteName(_ t: UInt8) -> String {
-            switch t {
-            case 1: return "hr_undergrowth"
-            case 2: return "hr_gravel"
-            case 4: return "hr_marsh"
-            case 5: return "hr_scrub"
-            default: return "hr_grass"
-            }
+        func variantAt(_ col: Int, _ row: Int) -> Int {
+            ((col &* 73) ^ (row &* 137)) & 3
         }
 
         let firstCol = max(0, Int(floor(camX / 16.0)) - 1)
@@ -575,7 +569,7 @@ final class GameScene {
         let firstRow = max(0, Int(floor((1024.0 - (camY + 256.0)) / 32.0)) - 1)
         let lastRow = min(JCBDiggerGame.mapHeight - 1, Int(ceil((1024.0 - camY) / 32.0)) + 1)
 
-        // 1. Sculpted terrain tiles with rounded sandy beach corners over the animated ocean
+        // Pass 1: Uniform meadow grass base & rounded sandy beach coastlines over animated ocean
         for row in firstRow...lastRow {
             let cellBotWorldY = Float(JCBDiggerGame.worldHeight - (row + 1) * 32)
             let cy = (cellBotWorldY - camY) * scaleY + tileH * 0.5
@@ -583,13 +577,13 @@ final class GameScene {
                 let tile = cellAt(col, row)
                 if tile == 3 { continue } // Let animated sunlit Metal ocean shine straight through!
                 let cx = (Float(col * 16) - camX) * scaleX + tileW * 0.5
+                let v = variantAt(col, row)
 
                 let nSea = cellAt(col, row - 1) == 3
                 let sSea = cellAt(col, row + 1) == 3
                 let wSea = cellAt(col - 1, row) == 3
                 let eSea = cellAt(col + 1, row) == 3
 
-                // Draw tile base — use rounded sandy corner sprite on outer peninsulas so ocean curves smoothly
                 if nSea && wSea {
                     wb.sprite("hr_corner_0", x: cx, y: cy, w: tileW + 1, h: tileH + 1)
                 } else if nSea && eSea {
@@ -599,30 +593,87 @@ final class GameScene {
                 } else if sSea && eSea {
                     wb.sprite("hr_corner_3", x: cx, y: cy, w: tileW + 1, h: tileH + 1)
                 } else {
-                    wb.sprite(tileSpriteName(tile), x: cx, y: cy, w: tileW + 1, h: tileH + 1)
-                    // Straight sandy beach & foam edges where land meets sea
+                    wb.sprite("hr_grass_\(v)", x: cx, y: cy, w: tileW + 1, h: tileH + 1)
                     if nSea { wb.sprite("hr_edge_0", x: cx, y: cy, w: tileW + 1, h: tileH + 1) }
                     if sSea { wb.sprite("hr_edge_1", x: cx, y: cy, w: tileW + 1, h: tileH + 1) }
                     if wSea { wb.sprite("hr_edge_2", x: cx, y: cy, w: tileW + 1, h: tileH + 1) }
                     if eSea { wb.sprite("hr_edge_3", x: cx, y: cy, w: tileW + 1, h: tileH + 1) }
                 }
+            }
+        }
 
-                // Live progressive clearing wipe preview on active cell
+        // Pass 2a: Seamless pond & gravel bed bridges between adjacent matching cells
+        for row in firstRow...lastRow {
+            let cellBotWorldY = Float(JCBDiggerGame.worldHeight - (row + 1) * 32)
+            let cy = (cellBotWorldY - camY) * scaleY + tileH * 0.5
+            for col in firstCol...lastCol {
+                let t = cellAt(col, row)
+                guard t == 2 || t == 4 else { continue }
+                let cx = (Float(col * 16) - camX) * scaleX + tileW * 0.5
+                let fillName = (t == 2) ? "hr_gravel_fill" : "hr_marsh_fill"
+                let rMatch = (cellAt(col + 1, row) == t)
+                let dMatch = (cellAt(col, row + 1) == t)
+                if rMatch {
+                    wb.sprite(fillName, x: cx + tileW * 0.5, y: cy, w: tileW * 1.15, h: tileH * 1.08)
+                }
+                if dMatch {
+                    wb.sprite(fillName, x: cx, y: cy - tileH * 0.5, w: tileW * 1.08, h: tileH * 1.25)
+                }
+                if rMatch && dMatch && cellAt(col + 1, row + 1) == t {
+                    wb.sprite(fillName, x: cx + tileW * 0.5, y: cy - tileH * 0.5, w: tileW * 1.20, h: tileH * 1.25)
+                }
+            }
+        }
+
+        // Pass 2b: Organic 4-variant transparent-margined overlays (overlap neighboring land tiles, never float over sea)
+        for row in firstRow...lastRow {
+            let cellBotWorldY = Float(JCBDiggerGame.worldHeight - (row + 1) * 32)
+            let cy = (cellBotWorldY - camY) * scaleY + tileH * 0.5
+            for col in firstCol...lastCol {
+                let tile = cellAt(col, row)
+                guard tile == 1 || tile == 2 || tile == 4 || tile == 5 else { continue }
+                let cx = (Float(col * 16) - camX) * scaleX + tileW * 0.5
+                let v = variantAt(col, row)
+
+                let nSea = cellAt(col, row - 1) == 3
+                let sSea = cellAt(col, row + 1) == 3
+                let wSea = cellAt(col - 1, row) == 3
+                let eSea = cellAt(col + 1, row) == 3
+
+                let (spriteName, scaleOX, scaleOY): (String, Float, Float)
+                switch tile {
+                case 1: (spriteName, scaleOX, scaleOY) = ("hr_undergrowth_\(v)", 1.22, 1.38)
+                case 2: (spriteName, scaleOX, scaleOY) = ("hr_gravel_\(v)", 1.26, 1.34)
+                case 4: (spriteName, scaleOX, scaleOY) = ("hr_marsh_\(v)", 1.22, 1.28)
+                default: (spriteName, scaleOX, scaleOY) = ("hr_scrub_\(v)", 1.18, 1.26)
+                }
+
+                // Clamp overhang to zero on sides touching the sea so foliage/pebbles/ponds stay on the island
+                let padX = tileW * (scaleOX - 1.0) * 0.5
+                let padY = tileH * (scaleOY - 1.0) * 0.5
+                let overL = wSea ? -14.0 : padX
+                let overR = eSea ? -14.0 : padX
+                let overB = sSea ? -10.0 : padY
+                let overT = nSea ? -10.0 : padY
+
+                let left = cx - tileW * 0.5 - overL
+                let right = cx + tileW * 0.5 + overR
+                let bot = cy - tileH * 0.5 - overB
+                let top = cy + tileH * 0.5 + overT
+                let drawW = max(1, right - left)
+                let drawH = max(1, top - bot)
+                let drawCX = (left + right) * 0.5
+                let drawCY = (bot + top) * 0.5
+
+                // Progressive clearing fades and shrinks the overlay cleanly into the grass beneath
                 let cellIdx = row * JCBDiggerGame.mapWidth + col
                 if cellIdx == game.clearTargetCell && game.clearProgress > 0 && (tile == 1 || tile == 2 || tile == 5) {
                     let frac = min(1.0, Float(game.clearProgress) / Float(max(1, game.clearProgressNeeded)))
-                    let left = cx - tileW * 0.5
-                    let bot = cy - tileH * 0.5
-                    switch game.player.facing {
-                    case .right:
-                        wb.sprite("hr_grass", x: left + tileW * frac * 0.5, y: cy, w: tileW * frac, h: tileH)
-                    case .left:
-                        wb.sprite("hr_grass", x: left + tileW * (1.0 - frac * 0.5), y: cy, w: tileW * frac, h: tileH)
-                    case .down:
-                        wb.sprite("hr_grass", x: cx, y: bot + tileH * (1.0 - frac * 0.5), w: tileW, h: tileH * frac)
-                    case .up:
-                        wb.sprite("hr_grass", x: cx, y: bot + tileH * frac * 0.5, w: tileW, h: tileH * frac)
-                    }
+                    let shrink = 1.0 - frac * 0.25
+                    wb.sprite(spriteName, x: drawCX, y: drawCY, w: drawW * shrink, h: drawH * shrink,
+                              color: color(1, 1, 1, 1.0 - frac * 0.85))
+                } else {
+                    wb.sprite(spriteName, x: drawCX, y: drawCY, w: drawW, h: drawH)
                 }
             }
         }

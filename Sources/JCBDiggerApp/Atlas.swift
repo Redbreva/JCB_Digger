@@ -83,18 +83,23 @@ final class Atlas {
         _ = packRGBA(name: "vfx_ring", w: 128, h: 128, data: HiResArtwork.renderRing())
         _ = packRGBA(name: "hr_shadow", w: 128, h: 64, data: HiResArtwork.renderShadow())
 
-        // 2027 Hi-Res Diorama Terrain Tiles (128x128)
-        let grass0 = HiResArtwork.renderGrassTile(variant: 0)
-        _ = packRGBA(name: "hr_grass", w: 128, h: 128, data: grass0)
-        _ = packRGBA(name: "hr_undergrowth", w: 128, h: 128, data: HiResArtwork.renderUndergrowthTile())
-        _ = packRGBA(name: "hr_gravel", w: 128, h: 128, data: HiResArtwork.renderGravelTile())
-        _ = packRGBA(name: "hr_marsh", w: 128, h: 128, data: HiResArtwork.renderMarshTile())
-        _ = packRGBA(name: "hr_scrub", w: 128, h: 128, data: HiResArtwork.renderScrubTile())
+        // 2027 Hi-Res Diorama Terrain & Shoreline Textures (256x112 aspect-matched 4-variant overlays)
+        let tw = HiResArtwork.terrainW
+        let th = HiResArtwork.terrainH
+        for v in 0..<4 {
+            _ = packRGBA(name: "hr_grass_\(v)", w: tw, h: th, data: HiResArtwork.renderGrassTile(variant: v))
+            _ = packRGBA(name: "hr_undergrowth_\(v)", w: tw, h: th, data: HiResArtwork.renderUndergrowthOverlay(variant: v))
+            _ = packRGBA(name: "hr_gravel_\(v)", w: tw, h: th, data: HiResArtwork.renderGravelOverlay(variant: v))
+            _ = packRGBA(name: "hr_marsh_\(v)", w: tw, h: th, data: HiResArtwork.renderMarshOverlay(variant: v))
+            _ = packRGBA(name: "hr_scrub_\(v)", w: tw, h: th, data: HiResArtwork.renderScrubOverlay(variant: v))
+        }
+        _ = packRGBA(name: "hr_gravel_fill", w: tw, h: th, data: HiResArtwork.renderGravelFill())
+        _ = packRGBA(name: "hr_marsh_fill", w: tw, h: th, data: HiResArtwork.renderMarshFill())
 
-        // Rounded sandy-beach & ocean-foam coastline corners (0=NW, 1=NE, 2=SW, 3=SE)
+        // Rounded sandy-beach & ocean-foam coastline corners (0=NW, 1=NE, 2=SW, 3=SE) & straight rims
         for i in 0..<4 {
-            _ = packRGBA(name: "hr_corner_\(i)", w: 128, h: 128, data: HiResArtwork.renderShoreCorner(index: i, baseTile: grass0))
-            _ = packRGBA(name: "hr_edge_\(i)", w: 128, h: 128, data: HiResArtwork.renderShoreMaskAlpha(index: i))
+            _ = packRGBA(name: "hr_corner_\(i)", w: tw, h: th, data: HiResArtwork.renderShoreCorner(index: i))
+            _ = packRGBA(name: "hr_edge_\(i)", w: tw, h: th, data: HiResArtwork.renderShoreMaskAlpha(index: i))
         }
 
         // 3-stage earthen pits (128x128)

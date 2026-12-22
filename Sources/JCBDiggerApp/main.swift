@@ -76,7 +76,14 @@ enum SnapshotRunner {
                         HoleState(x: 0x37, y: 0x82, depth: 1),
                     ],
                     camX: 0,
-                    camY: 0
+                    camY: 0,
+                    mapCellOverrides: [
+                        28 * JCBDiggerGame.mapWidth + 3: 2,
+                        28 * JCBDiggerGame.mapWidth + 4: 2,
+                        29 * JCBDiggerGame.mapWidth + 3: 2,
+                        29 * JCBDiggerGame.mapWidth + 4: 2,
+                        24 * JCBDiggerGame.mapWidth + 3: 4,
+                    ]
                 )
                 sc.vfx.spawnDig(wx: 55, wy: 130, depth: 1)
                 sc.vfx.update(dt: 0.12)

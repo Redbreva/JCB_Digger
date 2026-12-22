@@ -20,7 +20,30 @@ enum HiResArtwork {
             // so standard CGContext (y=0 bottom, y=h top) renders RIGHT-SIDE UP in world space!
             draw(ctx, CGFloat(w), CGFloat(h))
         }
+        // Fix sRGB premultiplication so GPU .rgba8Unorm_srgb hardware decode yields exact linear-premultiplied RGB
+        // (eliminates dark brown/blue halos on soft alpha-feathered terrain & pond edges).
+        fixLinearPremulSRGB(&data)
         return data
+    }
+
+    private static func fixLinearPremulSRGB(_ data: inout [UInt8]) {
+        func srgbToLin(_ c: Float) -> Float {
+            c <= 0.04045 ? c / 12.92 : powf((c + 0.055) / 1.055, 2.4)
+        }
+        func linToSrgb(_ c: Float) -> Float {
+            c <= 0.0031308 ? c * 12.92 : 1.055 * powf(c, 1.0 / 2.4) - 0.055
+        }
+        for i in stride(from: 0, to: data.count, by: 4) {
+            let aByte = data[i + 3]
+            if aByte == 0 || aByte == 255 { continue }
+            let a = Float(aByte) / 255.0
+            for ch in 0..<3 {
+                let premulS = Float(data[i + ch]) / 255.0
+                let straightS = min(1.0, premulS / a)
+                let premulL = srgbToLin(straightS) * a
+                data[i + ch] = UInt8(max(0, min(255, (linToSrgb(premulL) * 255.0).rounded())))
+            }
+        }
     }
 
     private static func rgba(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor {
@@ -111,225 +134,332 @@ enum HiResArtwork {
         }
     }
 
-    // MARK: - Sunlit Miniature Diorama Terrain Tiles (128x128)
+    // MARK: - Sunlit Miniature Diorama Terrain & Shoreline Textures (256x112 — matches 204.8x87.5 cell aspect ratio)
 
+    static let terrainW = 256
+    static let terrainH = 112
+
+    /// Uniform seamless sunlit emerald meadow tile with subtle dappled light, delicate grass tufts,
+    /// and sparse daisies on only 2 of the 4 variants so terrain feels organic rather than tiled.
     static func renderGrassTile(variant: Int = 0) -> [UInt8] {
-        makeCanvas(w: 128, h: 128) { ctx, w, h in
-            // Seamless uniform sunlit meadow green (zero checkerboard seams between tiles!)
+        makeCanvas(w: terrainW, h: terrainH) { ctx, w, h in
+            // Uniform emerald base across entire canvas so borders always meet invisibly
             ctx.setFillColor(rgba(0.20, 0.66, 0.20, 1))
             ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-            // Soft interior dappled meadow light (keeps borders matching 100%)
-            var rng: UInt32 = UInt32(0x1357 + variant * 97)
-            for _ in 0..<6 {
-                let x = 28 + seedRand(&rng) * (w - 56)
-                let y = 28 + seedRand(&rng) * (h - 56)
-                let r = 16 + seedRand(&rng) * 16
+
+            var rng: UInt32 = UInt32(0x13579 &+ variant &* 0x9E37)
+            // Soft interior dappled sunlight & cool shade patches (kept clear of edges)
+            for _ in 0..<7 {
+                let x = 44 + seedRand(&rng) * (w - 88)
+                let y = 26 + seedRand(&rng) * (h - 52)
+                let r = 20 + seedRand(&rng) * 26
                 let light = seedRand(&rng) > 0.45
                 fillRadial(ctx, center: CGPoint(x: x, y: y), r0: 0, r1: r,
-                           colors: [light ? rgba(0.38, 0.82, 0.26, 0.14) : rgba(0.08, 0.44, 0.12, 0.12), rgba(0.20, 0.66, 0.20, 0)],
+                           colors: [light ? rgba(0.38, 0.82, 0.26, 0.14) : rgba(0.08, 0.44, 0.12, 0.12),
+                                    rgba(0.20, 0.66, 0.20, 0)],
                            locs: [0, 1])
             }
-            // Delicate stylized grass blade tufts
+            // Varied grass blade tufts
             ctx.setLineCap(.round)
-            for _ in 0..<18 {
-                let bx = 12 + seedRand(&rng) * (w - 24)
+            let tuftCount = 12 + (variant & 1) * 4
+            for _ in 0..<tuftCount {
+                let bx = 18 + seedRand(&rng) * (w - 36)
                 let by = 12 + seedRand(&rng) * (h - 24)
-                let len = 5 + seedRand(&rng) * 6
-                ctx.setStrokeColor(rgba(0.36, 0.80, 0.26, 0.42))
-                ctx.setLineWidth(2.0)
+                let len = 4.5 + seedRand(&rng) * 5.0
+                let lean = (seedRand(&rng) - 0.5) * 3.0
+                ctx.setStrokeColor(seedRand(&rng) > 0.35 ? rgba(0.35, 0.78, 0.25, 0.38) : rgba(0.11, 0.48, 0.13, 0.32))
+                ctx.setLineWidth(1.8)
                 ctx.move(to: CGPoint(x: bx, y: by))
-                ctx.addLine(to: CGPoint(x: bx - 2.5, y: by + len))
-                ctx.move(to: CGPoint(x: bx + 2, y: by))
-                ctx.addLine(to: CGPoint(x: bx + 4.5, y: by + len * 0.82))
+                ctx.addLine(to: CGPoint(x: bx - 2.6 + lean, y: by + len))
+                ctx.move(to: CGPoint(x: bx + 2.2, y: by))
+                ctx.addLine(to: CGPoint(x: bx + 4.4 + lean, y: by + len * 0.82))
                 ctx.strokePath()
             }
-            // Occasional tiny white/yellow meadow daisies
-            for _ in 0..<2 {
-                let fx = 20 + seedRand(&rng) * (w - 40)
-                let fy = 20 + seedRand(&rng) * (h - 40)
-                ctx.setFillColor(rgba(1, 0.98, 0.85, 0.72))
-                ctx.fillEllipse(in: CGRect(x: fx - 2.6, y: fy - 2.6, width: 5.2, height: 5.2))
-                ctx.setFillColor(rgba(0.98, 0.78, 0.14, 0.9))
-                ctx.fillEllipse(in: CGRect(x: fx - 1.2, y: fy - 1.2, width: 2.4, height: 2.4))
+            // Sparse round meadow daisies on only 2 of the 4 variants at varied positions
+            if variant == 1 || variant == 3 {
+                let daisyCount = (variant == 1) ? 2 : 1
+                for _ in 0..<daisyCount {
+                    let fx = 36 + seedRand(&rng) * (w - 72)
+                    let fy = 20 + seedRand(&rng) * (h - 40)
+                    let r: CGFloat = 2.8 + seedRand(&rng) * 1.4
+                    ctx.setFillColor(rgba(1.0, 0.98, 0.88, 0.80))
+                    ctx.fillEllipse(in: CGRect(x: fx - r, y: fy - r, width: r * 2, height: r * 2))
+                    ctx.setFillColor(rgba(0.98, 0.78, 0.14, 0.95))
+                    ctx.fillEllipse(in: CGRect(x: fx - r * 0.46, y: fy - r * 0.46, width: r * 0.92, height: r * 0.92))
+                }
             }
         }
     }
 
-    static func renderUndergrowthTile() -> [UInt8] {
-        var base = renderGrassTile(variant: 3)
-        let overlay = makeCanvas(w: 128, h: 128) { ctx, w, h in
-            var rng: UInt32 = 0x51A7
-            // Layered 3D glossy fern/bush tufts with contact shadow
-            for _ in 0..<20 {
-                let x = 14 + seedRand(&rng) * (w - 28)
-                let y = 14 + seedRand(&rng) * (h - 28)
-                let r = 13 + seedRand(&rng) * 14
-                ctx.setFillColor(rgba(0.03, 0.14, 0.04, 0.42))
-                ctx.fillEllipse(in: CGRect(x: x - r + 2, y: y - r - 4, width: r * 2, height: r * 1.75))
+    /// Transparent-margined 3D leafy berry-bush cluster overlay (drawn overlapping neighbors for organic hedgerows).
+    static func renderUndergrowthOverlay(variant: Int = 0) -> [UInt8] {
+        makeCanvas(w: terrainW, h: terrainH) { ctx, w, h in
+            var rng: UInt32 = UInt32(0x51A7B &+ variant &* 0x45D9)
+            let padX: CGFloat = 14
+            let padY: CGFloat = 10
+            // Soft ground shadow bed beneath the bush cluster (fades softly inside margins)
+            for _ in 0..<8 {
+                let sx = padX + 26 + seedRand(&rng) * (w - (padX + 26) * 2)
+                let sy = padY + 14 + seedRand(&rng) * (h - (padY + 14) * 2)
+                let sr = 20 + seedRand(&rng) * 18
+                fillRadial(ctx, center: CGPoint(x: sx, y: sy - 2), r0: 0, r1: sr,
+                           colors: [rgba(0.03, 0.18, 0.04, 0.36), rgba(0.03, 0.18, 0.04, 0)],
+                           locs: [0, 1])
+            }
+            // Round 3D glossy foliage puffs strictly inside transparent breathing margins (zero clipped edges!)
+            let bushCount = 19 + (variant & 1) * 3
+            for _ in 0..<bushCount {
+                let r = 10 + seedRand(&rng) * 11
+                let x = (padX + r) + seedRand(&rng) * max(1, w - 2 * (padX + r))
+                let y = (padY + r) + seedRand(&rng) * max(1, h - 2 * (padY + r))
+                ctx.setFillColor(rgba(0.03, 0.15, 0.04, 0.40))
+                ctx.fillEllipse(in: CGRect(x: x - r + 1.5, y: y - r - 2.5, width: r * 2, height: r * 1.92))
                 let shade = seedRand(&rng)
-                let cHi = shade > 0.5 ? rgba(0.28, 0.74, 0.22, 1) : rgba(0.20, 0.62, 0.18, 1)
-                let cLo = shade > 0.5 ? rgba(0.06, 0.34, 0.10, 1) : rgba(0.04, 0.26, 0.08, 1)
+                let cHi = shade > 0.5 ? rgba(0.30, 0.78, 0.22, 1) : rgba(0.22, 0.66, 0.19, 1)
+                let cLo = shade > 0.5 ? rgba(0.06, 0.34, 0.09, 1) : rgba(0.04, 0.26, 0.07, 1)
                 ctx.saveGState()
-                ctx.addEllipse(in: CGRect(x: x - r, y: y - r * 0.85, width: r * 2, height: r * 1.7))
+                ctx.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 1.96))
                 ctx.clip()
-                fillRadial(ctx, center: CGPoint(x: x - r * 0.3, y: y + r * 0.32), r0: 1, r1: r * 1.35,
+                fillRadial(ctx, center: CGPoint(x: x - r * 0.30, y: y + r * 0.32), r0: 1, r1: r * 1.38,
                            colors: [cHi, cLo], locs: [0, 1])
                 ctx.restoreGState()
             }
-            // Tiny crimson/amber wild berries for playful Storybook detail
-            for _ in 0..<10 {
-                let x = 14 + seedRand(&rng) * (w - 28)
-                let y = 14 + seedRand(&rng) * (h - 28)
-                ctx.setFillColor(rgba(0.96, 0.34, 0.24, 0.92))
-                ctx.fillEllipse(in: CGRect(x: x - 2.6, y: y - 2.6, width: 5.2, height: 5.2))
-                ctx.setFillColor(rgba(1, 0.85, 0.72, 0.85))
-                ctx.fillEllipse(in: CGRect(x: x - 1.3, y: y + 0.2, width: 2.0, height: 2.0))
+            // Tiny glossy wild berries scattered on top of the foliage
+            for _ in 0..<9 {
+                let bx = 36 + seedRand(&rng) * (w - 72)
+                let by = 24 + seedRand(&rng) * (h - 48)
+                let br: CGFloat = 2.6 + seedRand(&rng) * 1.2
+                ctx.setFillColor(rgba(0.96, 0.32, 0.22, 0.95))
+                ctx.fillEllipse(in: CGRect(x: bx - br, y: by - br, width: br * 2, height: br * 2))
+                ctx.setFillColor(rgba(1.0, 0.88, 0.78, 0.88))
+                ctx.fillEllipse(in: CGRect(x: bx - br * 0.5, y: by + br * 0.05, width: br * 0.8, height: br * 0.8))
             }
         }
-        alphaComposite(dst: &base, src: overlay)
-        return base
     }
 
-    static func renderGravelTile() -> [UInt8] {
-        var base = renderGrassTile(variant: 5)
-        let overlay = makeCanvas(w: 128, h: 128) { ctx, w, h in
-            // Warm packed sandstone dirt bed
-            ctx.saveGState()
-            ctx.addPath(CGPath(roundedRect: CGRect(x: 4, y: 4, width: w - 8, height: h - 8), cornerWidth: 16, cornerHeight: 16, transform: nil))
-            ctx.clip()
-            fillLinear(ctx, start: CGPoint(x: 0, y: h), end: CGPoint(x: w, y: 0),
-                       colors: [rgba(0.56, 0.45, 0.31, 0.92), rgba(0.42, 0.33, 0.22, 0.92)], locs: [0, 1])
-            ctx.restoreGState()
-            // Sculpted rounded river stones & pebbles
-            var rng: UInt32 = 0x7711
-            for _ in 0..<30 {
-                let x = 12 + seedRand(&rng) * (w - 24)
-                let y = 12 + seedRand(&rng) * (h - 24)
-                let rx = 7 + seedRand(&rng) * 10
-                let ry = 5 + seedRand(&rng) * 8
-                ctx.setFillColor(rgba(0.16, 0.11, 0.06, 0.45))
-                ctx.fillEllipse(in: CGRect(x: x - rx + 1.5, y: y - ry - 2.5, width: rx * 2, height: ry * 2))
+    /// Transparent-margined softly feathered warm sandstone gravel bed with naturally round 3D river stones.
+    /// Zero hard rectangular inset box — adjacent gravel cells overlap into continuous organic stone paths.
+    static func renderGravelOverlay(variant: Int = 0) -> [UInt8] {
+        makeCanvas(w: terrainW, h: terrainH) { ctx, w, h in
+            var rng: UInt32 = UInt32(0x77119 &+ variant &* 0x6C07)
+            // Softly feathered organic sandstone/earth bed (opaque interior extending into overlap band, zero hard corners)
+            let bedBlobs: [(CGFloat, CGFloat, CGFloat)] = [
+                (w * 0.50, h * 0.50, 72),
+                (w * 0.25, h * 0.50, 56),
+                (w * 0.75, h * 0.50, 56),
+                (w * 0.16, h * 0.34, 42),
+                (w * 0.16, h * 0.66, 42),
+                (w * 0.84, h * 0.34, 42),
+                (w * 0.84, h * 0.66, 42),
+                (w * 0.38, h * 0.26, 44),
+                (w * 0.62, h * 0.74, 44),
+                (w * 0.62, h * 0.26, 44),
+                (w * 0.38, h * 0.74, 44),
+                (w * 0.50, h * 0.22, 42),
+                (w * 0.50, h * 0.78, 42),
+            ]
+            for (bx, by, br) in bedBlobs {
+                let ox = bx + (seedRand(&rng) - 0.5) * 6
+                let oy = by + (seedRand(&rng) - 0.5) * 5
+                let rad = br + (seedRand(&rng) - 0.5) * 6
+                fillRadial(ctx, center: CGPoint(x: ox, y: oy), r0: rad * 0.45, r1: rad,
+                           colors: [rgba(0.55, 0.44, 0.30, 1.0),
+                                    rgba(0.55, 0.44, 0.30, 0.92),
+                                    rgba(0.55, 0.44, 0.30, 0.0)],
+                           locs: [0, 0.68, 1.0])
+            }
+            // Extra soft sandstone speckle texture inside the dirt bed
+            for _ in 0..<24 {
+                let sx = 34 + seedRand(&rng) * (w - 68)
+                let sy = 18 + seedRand(&rng) * (h - 36)
+                let sr = 2.0 + seedRand(&rng) * 3.0
+                ctx.setFillColor(seedRand(&rng) > 0.5 ? rgba(0.68, 0.56, 0.39, 0.38) : rgba(0.32, 0.24, 0.14, 0.32))
+                ctx.fillEllipse(in: CGRect(x: sx - sr, y: sy - sr, width: sr * 2, height: sr * 2))
+            }
+            // Naturally round 3D sculpted river pebbles kept strictly inside transparent margin (zero clipping!)
+            let padX: CGFloat = 18
+            let padY: CGFloat = 14
+            let stoneCount = 26 + (variant & 1) * 4
+            for _ in 0..<stoneCount {
+                let rx = 5.5 + seedRand(&rng) * 6.5
+                let ry = rx * (0.78 + seedRand(&rng) * 0.28)
+                let x = (padX + rx) + seedRand(&rng) * max(1, w - 2 * (padX + rx))
+                let y = (padY + ry) + seedRand(&rng) * max(1, h - 2 * (padY + ry))
+                ctx.setFillColor(rgba(0.16, 0.11, 0.06, 0.42))
+                ctx.fillEllipse(in: CGRect(x: x - rx + 1.2, y: y - ry - 1.8, width: rx * 2, height: ry * 2))
                 let warm = seedRand(&rng)
-                let hi = warm > 0.5 ? rgba(0.86, 0.80, 0.70, 1) : rgba(0.74, 0.72, 0.68, 1)
-                let lo = warm > 0.5 ? rgba(0.48, 0.40, 0.32, 1) : rgba(0.38, 0.36, 0.34, 1)
+                let hi = warm > 0.55 ? rgba(0.88, 0.82, 0.72, 1) : (warm > 0.25 ? rgba(0.76, 0.73, 0.69, 1) : rgba(0.82, 0.76, 0.64, 1))
+                let lo = warm > 0.55 ? rgba(0.50, 0.42, 0.32, 1) : (warm > 0.25 ? rgba(0.40, 0.38, 0.36, 1) : rgba(0.45, 0.38, 0.29, 1))
                 ctx.saveGState()
                 ctx.addEllipse(in: CGRect(x: x - rx, y: y - ry, width: rx * 2, height: ry * 2))
                 ctx.clip()
-                fillRadial(ctx, center: CGPoint(x: x - rx * 0.32, y: y + ry * 0.32), r0: 1, r1: max(rx, ry) * 1.4,
+                fillRadial(ctx, center: CGPoint(x: x - rx * 0.30, y: y + ry * 0.30), r0: 0.8, r1: max(rx, ry) * 1.42,
                            colors: [hi, lo], locs: [0, 1])
                 ctx.restoreGState()
             }
         }
-        alphaComposite(dst: &base, src: overlay)
-        return base
     }
 
-    static func renderScrubTile() -> [UInt8] {
-        var base = renderGrassTile(variant: 8)
-        let overlay = makeCanvas(w: 128, h: 128) { ctx, w, h in
-            var rng: UInt32 = 0x3F2B
-            // Thorny olive-green gorse mounds + heather/thistle blooms
-            for _ in 0..<12 {
-                let x = 16 + seedRand(&rng) * (w - 32)
-                let y = 16 + seedRand(&rng) * (h - 32)
-                let r = 14 + seedRand(&rng) * 12
-                ctx.setFillColor(rgba(0.06, 0.12, 0.03, 0.45))
-                ctx.fillEllipse(in: CGRect(x: x - r + 2, y: y - r * 0.8 - 3, width: r * 2, height: r * 1.6))
-                // Spiky tuft rays
-                ctx.setStrokeColor(rgba(0.24, 0.38, 0.12, 1))
-                ctx.setLineWidth(3.5)
+    /// Transparent-margined thorny olive gorse clumps & purple/gold blooms (zero clipping, varied seeds).
+    static func renderScrubOverlay(variant: Int = 0) -> [UInt8] {
+        makeCanvas(w: terrainW, h: terrainH) { ctx, w, h in
+            var rng: UInt32 = UInt32(0x3F2BC &+ variant &* 0x7A53)
+            let padX: CGFloat = 18
+            let padY: CGFloat = 14
+            let clumpCount = 11 + (variant & 1) * 2
+            for _ in 0..<clumpCount {
+                let r = 10 + seedRand(&rng) * 8.5
+                let x = (padX + r) + seedRand(&rng) * max(1, w - 2 * (padX + r))
+                let y = (padY + r) + seedRand(&rng) * max(1, h - 2 * (padY + r))
+                ctx.setFillColor(rgba(0.05, 0.11, 0.03, 0.40))
+                ctx.fillEllipse(in: CGRect(x: x - r + 1.5, y: y - r * 0.9 - 2.0, width: r * 2, height: r * 1.75))
+                ctx.setStrokeColor(rgba(0.22, 0.36, 0.11, 1))
+                ctx.setLineWidth(3.0)
                 ctx.setLineCap(.round)
                 for k in 0..<7 {
-                    let a = CGFloat(k) * (CGFloat.pi * 2 / 7) + seedRand(&rng) * 0.3
+                    let a = CGFloat(k) * (CGFloat.pi * 2 / 7) + seedRand(&rng) * 0.35
                     ctx.move(to: CGPoint(x: x, y: y))
-                    ctx.addLine(to: CGPoint(x: x + cos(a) * r, y: y + sin(a) * r * 0.88))
+                    ctx.addLine(to: CGPoint(x: x + cos(a) * r, y: y + sin(a) * r * 0.94))
                 }
                 ctx.strokePath()
                 ctx.saveGState()
                 ctx.addEllipse(in: CGRect(x: x - r * 0.72, y: y - r * 0.72, width: r * 1.44, height: r * 1.44))
                 ctx.clip()
-                fillRadial(ctx, center: CGPoint(x: x - 3, y: y + 4), r0: 1, r1: r * 0.78,
-                           colors: [rgba(0.46, 0.56, 0.18, 0.95), rgba(0.18, 0.28, 0.08, 0.95)], locs: [0, 1])
+                fillRadial(ctx, center: CGPoint(x: x - 2.5, y: y + 3), r0: 1, r1: r * 0.80,
+                           colors: [rgba(0.48, 0.58, 0.18, 0.96), rgba(0.18, 0.28, 0.08, 0.96)], locs: [0, 1])
                 ctx.restoreGState()
-                // Purple thistle / golden gorse crown
                 let isPurple = seedRand(&rng) > 0.45
                 ctx.setFillColor(isPurple ? rgba(0.76, 0.34, 0.88, 0.95) : rgba(0.98, 0.84, 0.18, 0.95))
-                ctx.fillEllipse(in: CGRect(x: x - 4.5, y: y + 2, width: 9, height: 8))
-                ctx.setFillColor(rgba(1, 1, 1, 0.55))
-                ctx.fillEllipse(in: CGRect(x: x - 2.2, y: y + 6, width: 3.5, height: 2.5))
+                ctx.fillEllipse(in: CGRect(x: x - 4.0, y: y + 1.5, width: 8.0, height: 7.4))
+                ctx.setFillColor(rgba(1, 1, 1, 0.60))
+                ctx.fillEllipse(in: CGRect(x: x - 2.0, y: y + 4.8, width: 3.0, height: 2.2))
             }
         }
-        alphaComposite(dst: &base, src: overlay)
-        return base
     }
 
-    static func renderMarshTile() -> [UInt8] {
-        makeCanvas(w: 128, h: 128) { ctx, w, h in
-            // Deep turquoise-teal marsh pond water with muddy shore tint
-            fillRadial(ctx, center: CGPoint(x: w * 0.5, y: h * 0.5), r0: 4, r1: w * 0.72,
-                       colors: [rgba(0.06, 0.46, 0.54, 1), rgba(0.04, 0.28, 0.38, 1), rgba(0.08, 0.24, 0.22, 1)],
-                       locs: [0, 0.65, 1])
-            // Soft water ripple highlights
-            ctx.setStrokeColor(rgba(0.45, 0.92, 0.95, 0.28))
-            ctx.setLineWidth(2.4)
-            ctx.strokeEllipse(in: CGRect(x: 20, y: 24, width: 54, height: 34))
-            ctx.strokeEllipse(in: CGRect(x: 58, y: 66, width: 48, height: 30))
-            // Two charming 3D lily pads with notch + pink lotus blossom
-            let pads: [(CGFloat, CGFloat, CGFloat, CGFloat, Bool)] = [
-                (40, 82, 18, 14, true),
-                (88, 44, 21, 16, false),
+    /// Transparent-margined softly feathered turquoise-teal marsh pond + round 3D lily pads.
+    static func renderMarshOverlay(variant: Int = 0) -> [UInt8] {
+        makeCanvas(w: terrainW, h: terrainH) { ctx, w, h in
+            var rng: UInt32 = UInt32(0x8831A &+ variant &* 0x52C1)
+            // Soft organic water blobs (uniform teal color with alpha-only feathering so adjacent cells merge invisibly)
+            let bankBlobs: [(CGFloat, CGFloat, CGFloat)] = [
+                (w * 0.50, h * 0.50, 66),
+                (w * 0.28, h * 0.50, 48),
+                (w * 0.72, h * 0.50, 48),
+                (w * 0.18, h * 0.50, 44),
+                (w * 0.82, h * 0.50, 44),
+                (w * 0.38, h * 0.36, 38),
+                (w * 0.62, h * 0.64, 38),
+                (w * 0.62, h * 0.36, 38),
+                (w * 0.38, h * 0.64, 38),
             ]
-            for (px, py, rx, ry, hasFlower) in pads {
+            // Feathered luminous turquoise-teal lagoon water (uniform color, alpha-only edge so neighbors fuse invisibly)
+            for (bx, by, br) in bankBlobs {
+                fillRadial(ctx, center: CGPoint(x: bx, y: by), r0: br * 0.40, r1: br * 0.96,
+                           colors: [rgba(0.06, 0.46, 0.56, 1.0),
+                                    rgba(0.06, 0.46, 0.56, 0.92),
+                                    rgba(0.06, 0.46, 0.56, 0.0)],
+                           locs: [0, 0.66, 1.0])
+            }
+            // Delicate round ripple rings
+            ctx.setStrokeColor(rgba(0.50, 0.94, 0.98, 0.30))
+            ctx.setLineWidth(2.0)
+            let r1x = 52 + seedRand(&rng) * 32
+            let r1y = 26 + seedRand(&rng) * 20
+            ctx.strokeEllipse(in: CGRect(x: r1x, y: r1y, width: 52, height: 34))
+            let r2x = 126 + seedRand(&rng) * 32
+            let r2y = 42 + seedRand(&rng) * 18
+            ctx.strokeEllipse(in: CGRect(x: r2x, y: r2y, width: 46, height: 30))
+
+            // Charming naturally round 3D lily pads with notch & occasional lotus blossom
+            let padOffsets: [(CGFloat, CGFloat, CGFloat, Bool)] = [
+                (82 + (seedRand(&rng) - 0.5) * 34, 62 + (seedRand(&rng) - 0.5) * 20, 14 + seedRand(&rng) * 4, variant % 2 == 0),
+                (172 + (seedRand(&rng) - 0.5) * 34, 44 + (seedRand(&rng) - 0.5) * 20, 16 + seedRand(&rng) * 4, variant == 1),
+            ]
+            for (px, py, r, hasFlower) in padOffsets {
                 ctx.setFillColor(rgba(0.02, 0.14, 0.16, 0.45))
-                ctx.fillEllipse(in: CGRect(x: px - rx + 2, y: py - ry - 3, width: rx * 2, height: ry * 2))
+                ctx.fillEllipse(in: CGRect(x: px - r + 1.5, y: py - r - 2.0, width: r * 2, height: r * 2))
+                let notchAngle = seedRand(&rng) * CGFloat.pi * 2
                 let p = CGMutablePath()
                 p.move(to: CGPoint(x: px, y: py))
-                p.addArc(center: CGPoint(x: px, y: py), radius: rx, startAngle: 0.28, endAngle: CGFloat.pi * 2 - 0.18, clockwise: false)
+                p.addArc(center: CGPoint(x: px, y: py), radius: r, startAngle: notchAngle + 0.28, endAngle: notchAngle + CGFloat.pi * 2 - 0.18, clockwise: false)
                 p.closeSubpath()
                 ctx.saveGState()
-                ctx.translateBy(x: px, y: py)
-                ctx.scaleBy(x: 1, y: ry / rx)
-                ctx.translateBy(x: -px, y: -py)
                 ctx.addPath(p)
                 ctx.clip()
-                fillRadial(ctx, center: CGPoint(x: px - 4, y: py + 4), r0: 1, r1: rx * 1.25,
-                           colors: [rgba(0.32, 0.80, 0.28, 1), rgba(0.10, 0.44, 0.18, 1)], locs: [0, 1])
+                fillRadial(ctx, center: CGPoint(x: px - r * 0.26, y: py + r * 0.28), r0: 1, r1: r * 1.28,
+                           colors: [rgba(0.34, 0.82, 0.28, 1), rgba(0.10, 0.44, 0.18, 1)], locs: [0, 1])
                 ctx.restoreGState()
                 if hasFlower {
-                    ctx.setFillColor(rgba(0.98, 0.60, 0.78, 1))
-                    ctx.fillEllipse(in: CGRect(x: px - 6, y: py - 2, width: 12, height: 10))
+                    ctx.setFillColor(rgba(0.98, 0.58, 0.78, 1))
+                    ctx.fillEllipse(in: CGRect(x: px - 5.2, y: py - 2.2, width: 10.4, height: 10.0))
                     ctx.setFillColor(rgba(1, 0.92, 0.35, 1))
-                    ctx.fillEllipse(in: CGRect(x: px - 2.5, y: py + 1.5, width: 5, height: 4.5))
+                    ctx.fillEllipse(in: CGRect(x: px - 2.3, y: py + 0.7, width: 4.6, height: 4.4))
                 }
             }
         }
     }
 
-    /// Rounded sandy-beach & ocean-foam corner mask (matching BBC masks 30..33).
-    /// index: 0=NW, 1=NE, 2=SW, 3=SE. Cuts away outer corner cleanly to transparent so the animated Metal ocean shines through.
-    static func renderShoreCorner(index: Int, baseTile: [UInt8]) -> [UInt8] {
-        // Build alpha mask from quarter circle centred on opposite interior corner
-        let w = 128, h = 128
-        let cx: CGFloat = (index == 0 || index == 2) ? CGFloat(w) : 0
-        let cy: CGFloat = (index == 0 || index == 1) ? 0 : CGFloat(h)
-        // Note: CGContext y=0 bottom; index 0=NW means curve hugs top-left (x near 0, y near h)
-        let cxGL = cx
-        let cyGL = cy
-        return makeCanvas(w: w, h: h) { ctx, fw, fh in
-            // 1. Soft white ocean foam halo outside the curve
-            ctx.setFillColor(rgba(0.88, 0.98, 1.0, 0.72))
-            ctx.fillEllipse(in: CGRect(x: cxGL - 134, y: cyGL - 134, width: 268, height: 268))
-            // 2. Warm sunlit sandy beach rim
+    /// Soft interior gravel bed connector used as a seamless bridge between adjacent gravel cells.
+    static func renderGravelFill() -> [UInt8] {
+        makeCanvas(w: terrainW, h: terrainH) { ctx, w, h in
             ctx.saveGState()
-            ctx.addEllipse(in: CGRect(x: cxGL - 122, y: cyGL - 122, width: 244, height: 244))
-            ctx.clip()
-            fillRadial(ctx, center: CGPoint(x: cxGL, y: cyGL), r0: 92, r1: 124,
-                       colors: [rgba(0.84, 0.74, 0.48, 1), rgba(0.95, 0.86, 0.62, 1), rgba(0.76, 0.62, 0.36, 1)],
-                       locs: [0, 0.65, 1])
+            ctx.translateBy(x: w * 0.5, y: h * 0.5)
+            ctx.scaleBy(x: 1.0, y: h / w)
+            fillRadial(ctx, center: .zero, r0: w * 0.20, r1: w * 0.48,
+                       colors: [rgba(0.55, 0.44, 0.30, 1.0),
+                                rgba(0.55, 0.44, 0.30, 0.92),
+                                rgba(0.55, 0.44, 0.30, 0.0)],
+                       locs: [0, 0.66, 1.0])
             ctx.restoreGState()
-            // 3. Draw grass interior matching seamless grass tile exactly
+        }
+    }
+
+    /// Soft interior marsh water fill used as a seamless bridge centered between adjacent marsh cells.
+    static func renderMarshFill() -> [UInt8] {
+        makeCanvas(w: terrainW, h: terrainH) { ctx, w, h in
             ctx.saveGState()
-            ctx.addEllipse(in: CGRect(x: cxGL - 106, y: cyGL - 106, width: 212, height: 212))
+            ctx.translateBy(x: w * 0.5, y: h * 0.5)
+            ctx.scaleBy(x: 1.0, y: h / w)
+            fillRadial(ctx, center: .zero, r0: w * 0.30, r1: w * 0.48,
+                       colors: [rgba(0.06, 0.46, 0.56, 1.0),
+                                rgba(0.06, 0.46, 0.56, 0.92),
+                                rgba(0.06, 0.46, 0.56, 0.0)],
+                       locs: [0, 0.66, 1.0])
+            ctx.restoreGState()
+        }
+    }
+
+    /// Rounded sandy-beach & ocean-foam corner mask (256x112, uniform visual sand/foam thickness matching straight edges).
+    /// index: 0=NW, 1=NE, 2=SW, 3=SE. Cuts outer corner to transparent so animated Metal ocean shines through.
+    static func renderShoreCorner(index: Int) -> [UInt8] {
+        let w = CGFloat(terrainW), h = CGFloat(terrainH)
+        let cx: CGFloat = (index == 0 || index == 2) ? w : 0
+        let cy: CGFloat = (index == 0 || index == 1) ? 0 : h
+        return makeCanvas(w: terrainW, h: terrainH) { ctx, fw, fh in
+            let foamBand: CGFloat = 7
+            let sandBand: CGFloat = 22
+            // 1. Soft white ocean foam halo matching straight edge thickness
+            ctx.setFillColor(rgba(0.90, 0.98, 1.0, 0.88))
+            ctx.fillEllipse(in: CGRect(x: cx - fw, y: cy - fh, width: fw * 2, height: fh * 2))
+            // 2. Warm sunlit sandy beach rim
+            let srx = fw - foamBand
+            let sry = fh - foamBand
+            ctx.saveGState()
+            ctx.addEllipse(in: CGRect(x: cx - srx, y: cy - sry, width: srx * 2, height: sry * 2))
+            ctx.clip()
+            ctx.setFillColor(rgba(0.94, 0.85, 0.60, 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: fw, height: fh))
+            // Subtle darker wet-sand inner shading rim
+            ctx.setStrokeColor(rgba(0.76, 0.63, 0.37, 0.65))
+            ctx.setLineWidth(10)
+            let grx = fw - sandBand
+            let gry = fh - sandBand
+            ctx.strokeEllipse(in: CGRect(x: cx - grx, y: cy - gry, width: grx * 2, height: gry * 2))
+            ctx.restoreGState()
+            // 3. Seamless uniform meadow grass interior matching hr_grass_0..3 identically
+            ctx.saveGState()
+            ctx.addEllipse(in: CGRect(x: cx - grx, y: cy - gry, width: grx * 2, height: gry * 2))
             ctx.clip()
             ctx.setFillColor(rgba(0.20, 0.66, 0.20, 1))
             ctx.fill(CGRect(x: 0, y: 0, width: fw, height: fh))
@@ -337,22 +467,38 @@ enum HiResArtwork {
         }
     }
 
+    /// Straight sandy beach & foam rim overlay (256x112, exact same 7px foam + 15px sand thickness as corners).
+    /// index: 0=North/top, 1=South/bottom, 2=West/left, 3=East/right.
     static func renderShoreMaskAlpha(index: Int) -> [UInt8] {
-        // Pure white foam + warm sand rim strip overlay for straight sea borders (0=Top/N, 1=Bottom/S, 2=Left/W, 3=Right/E)
-        makeCanvas(w: 128, h: 128) { ctx, w, h in
+        makeCanvas(w: terrainW, h: terrainH) { ctx, w, h in
+            let foam: CGFloat = 7
+            let sand: CGFloat = 22
+            let feather: CGFloat = 27
+            let cFoam = rgba(0.90, 0.98, 1.0, 0.96)
+            let cSandHi = rgba(0.94, 0.85, 0.60, 1.0)
+            let cSandLo = rgba(0.76, 0.63, 0.37, 0.92)
+            let cClear = rgba(0.20, 0.66, 0.20, 0.0)
             switch index {
-            case 0: // North edge meets sea at TOP (y near h)
-                fillLinear(ctx, start: CGPoint(x: 0, y: h), end: CGPoint(x: 0, y: h - 22),
-                           colors: [rgba(0.92, 0.98, 1, 0.78), rgba(0.94, 0.84, 0.58, 0.92), rgba(0.94, 0.84, 0.58, 0)], locs: [0, 0.35, 1])
-            case 1: // South edge meets sea at BOTTOM (y near 0)
-                fillLinear(ctx, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: 22),
-                           colors: [rgba(0.92, 0.98, 1, 0.78), rgba(0.94, 0.84, 0.58, 0.92), rgba(0.94, 0.84, 0.58, 0)], locs: [0, 0.35, 1])
-            case 2: // West edge meets sea at LEFT (x near 0)
-                fillLinear(ctx, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 22, y: 0),
-                           colors: [rgba(0.92, 0.98, 1, 0.78), rgba(0.94, 0.84, 0.58, 0.92), rgba(0.94, 0.84, 0.58, 0)], locs: [0, 0.35, 1])
-            default: // East edge meets sea at RIGHT (x near w)
-                fillLinear(ctx, start: CGPoint(x: w, y: 0), end: CGPoint(x: w - 22, y: 0),
-                           colors: [rgba(0.92, 0.98, 1, 0.78), rgba(0.94, 0.84, 0.58, 0.92), rgba(0.94, 0.84, 0.58, 0)], locs: [0, 0.35, 1])
+            case 0: // North edge meets sea at TOP (y = h)
+                ctx.setFillColor(cFoam)
+                ctx.fill(CGRect(x: 0, y: h - foam, width: w, height: foam))
+                fillLinear(ctx, start: CGPoint(x: 0, y: h - foam), end: CGPoint(x: 0, y: h - feather),
+                           colors: [cSandHi, cSandLo, cClear], locs: [0, (sand - foam) / (feather - foam), 1])
+            case 1: // South edge meets sea at BOTTOM (y = 0)
+                ctx.setFillColor(cFoam)
+                ctx.fill(CGRect(x: 0, y: 0, width: w, height: foam))
+                fillLinear(ctx, start: CGPoint(x: 0, y: foam), end: CGPoint(x: 0, y: feather),
+                           colors: [cSandHi, cSandLo, cClear], locs: [0, (sand - foam) / (feather - foam), 1])
+            case 2: // West edge meets sea at LEFT (x = 0)
+                ctx.setFillColor(cFoam)
+                ctx.fill(CGRect(x: 0, y: 0, width: foam, height: h))
+                fillLinear(ctx, start: CGPoint(x: foam, y: 0), end: CGPoint(x: feather, y: 0),
+                           colors: [cSandHi, cSandLo, cClear], locs: [0, (sand - foam) / (feather - foam), 1])
+            default: // East edge meets sea at RIGHT (x = w)
+                ctx.setFillColor(cFoam)
+                ctx.fill(CGRect(x: w - foam, y: 0, width: foam, height: h))
+                fillLinear(ctx, start: CGPoint(x: w - foam, y: 0), end: CGPoint(x: w - feather, y: 0),
+                           colors: [cSandHi, cSandLo, cClear], locs: [0, (sand - foam) / (feather - foam), 1])
             }
         }
     }
