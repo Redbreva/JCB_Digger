@@ -31,10 +31,11 @@ enum SnapshotRunner {
         let input = InputManager()
         let audio = AudioEngine()
         audio.enabled = false
+        audio.musicEnabled = false
 
-        let shots: [(String, (GameScene) -> Void)] = [
-            ("00_title.png", { _ in }),
-            ("01_gameplay.png", { sc in
+        let shots: [(String, DisplayMode, (GameScene) -> Void)] = [
+            ("00_title.png", .modern, { _ in }),
+            ("01_gameplay_hires.png", .modern, { sc in
                 sc.game.startNewGame()
                 sc.game._setStateForTesting(
                     mode: .playing,
@@ -53,8 +54,10 @@ enum SnapshotRunner {
                     camX: 0,
                     camY: 0
                 )
+                sc.vfx.spawnTerrainClear(wx: 46, wy: 140, tile: 1, points: 20)
+                sc.vfx.update(dt: 0.14)
             }),
-            ("02_digging.png", { sc in
+            ("02_digging_hires.png", .modern, { sc in
                 sc.game.startNewGame()
                 sc.game._setStateForTesting(
                     mode: .playing,
@@ -75,39 +78,62 @@ enum SnapshotRunner {
                     camX: 0,
                     camY: 0
                 )
+                sc.vfx.spawnDig(wx: 55, wy: 130, depth: 1)
+                sc.vfx.update(dt: 0.12)
             }),
-            ("03_controls.png", { sc in
+            ("03_bbc_micro.png", .micro, { sc in
+                sc.game.startNewGame()
+                sc.game._setStateForTesting(
+                    mode: .playing,
+                    islandIndex: 0,
+                    stage: 0,
+                    round: 0,
+                    score: 420,
+                    spareLives: 2,
+                    player: PlayerState(x: 0x28, y: 0x84, facing: .right, frontShovelLowered: false, rearBackhoeLowered: false),
+                    meanies: [
+                        MeanieActor(slot: 1, x: 0x10, y: 0xA4, facing: .right, animTimer: 3, status: .roaming),
+                        MeanieActor(slot: 2, x: 0x3C, y: 0xC4, facing: .left, animTimer: 1, status: .roaming),
+                        MeanieActor(slot: 3, x: 0x18, y: 0x60, facing: .right, animTimer: 4, status: .roaming),
+                    ],
+                    holes: [HoleState(x: 0x1E, y: 0x84, depth: 2)],
+                    camX: 0,
+                    camY: 0
+                )
+            }),
+            ("04_controls.png", .modern, { sc in
                 sc.game.showControls()
             }),
-            ("04_high_scores.png", { sc in
+            ("05_high_scores.png", .modern, { sc in
                 sc.game.showHighScores()
             }),
         ]
 
         let frame = FrameData()
         let tmpURL = outputDir.appendingPathComponent(".snap_hs.json")
-        for (name, setup) in shots {
+        for (name, mode, setup) in shots {
             try? FileManager.default.removeItem(at: tmpURL)
             let store = JCBDiggerHighScoreStore(fileURL: tmpURL)
-            if name == "04_high_scores.png" {
+            if name == "05_high_scores.png" {
                 store.insert(name: "Mark", score: 4250, level: 3)
                 store.insert(name: "Acorn", score: 2100, level: 2)
             }
             let game = JCBDiggerGame(highScores: store)
             let sc = GameScene(renderer: renderer, audio: audio, input: input, game: game)
+            sc.displayMode = mode
             sc.hostViewSize = viewSize
             sc.stripRect = layout.strip
             setup(sc)
             sc.update(dt: 0.016, into: frame)
             frame.picturePx = layout.picturePixels(viewSize: viewSize, targetWidth: w, targetHeight: h)
 
-            // Playfield sits strictly between bottom HUD (24 pt) and top HUD (44 pt)
             let scaleX = Float(w) / Float(viewSize.width)
             let scaleY = Float(h) / Float(viewSize.height)
             let picRect = layout.picture
+            let picScaleY = Float(picRect.height) / GameScene.picH
             let pfOriginX = Float(picRect.origin.x) * scaleX
-            let pfTopFromTop = Float(viewSize.height - (picRect.origin.y + picRect.height)) * scaleY + GameScene.topHudH * (Float(picRect.height) / GameScene.picH) * scaleY
-            let pfH = (GameScene.picH - GameScene.topHudH - GameScene.botHudH) * (Float(picRect.height) / GameScene.picH) * scaleY
+            let pfTopFromTop = Float(viewSize.height - (picRect.origin.y + picRect.height)) * scaleY + GameScene.topHudH * picScaleY * scaleY
+            let pfH = (GameScene.picH - GameScene.topHudH - GameScene.botHudH) * picScaleY * scaleY
             frame.playfieldPx = SIMD4(pfOriginX, pfTopFromTop, Float(picRect.width) * scaleX, pfH)
 
             guard let cb = renderer.queue.makeCommandBuffer() else { exit(1) }
@@ -275,7 +301,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, GameSceneHost {
             appName: "JCB Digger",
             onPauseResume: { [weak self] in self?.scene?.pressKey(2) },
             onEndGame: { [weak self] in self?.scene?.pressKey(11) },
-            onToggleDisplayMode: nil,
+            onToggleDisplayMode: { [weak self] in self?.scene?.pressKey(12) },
             onToggleFullScreen: { [weak self] in self?.toggleFullScreen() }
         ))
     }

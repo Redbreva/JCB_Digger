@@ -1,69 +1,75 @@
 import BBCIconMask
 import CoreGraphics
 import Foundation
-import JCBDiggerCore
 
-/// Full-bleed macOS squircle icon showcasing the iconic yellow BBC Micro JCB 3CX digger
-/// and magenta meanie on a vibrant emerald island framed by deep sea blue.
+/// Full-bleed 2027 Storybook 3D Miniature Diorama App Icon for JCB Digger v1.0.
+/// Renders sunlit coastal ocean, sandy curved emerald island, earthen pit, gleaming 3D JCB 3CX,
+/// and glossy magenta Meanie directly from HiResArtwork inside the standard macOS squircle.
 enum IconRenderer {
     static func render(to url: URL) {
-        let l2p = JCBDiggerAssets.paletteLogicalToPhysical
-        let rgb = JCBDiggerAssets.physicalRGB
-
         BBCIconMask.render(
             to: url,
-            backgroundColor: CGColor(red: 0.04, green: 0.16, blue: 0.48, alpha: 1),
-            rimColor: CGColor(red: 1.0, green: 0.86, blue: 0.12, alpha: 0.85),
-            rimWidth: 8
+            backgroundColor: CGColor(red: 0.03, green: 0.24, blue: 0.58, alpha: 1),
+            rimColor: CGColor(red: 1.0, green: 0.86, blue: 0.14, alpha: 0.90),
+            rimWidth: 9
         ) { ctx, rect in
-            // Full-bleed sea gradient
             let cs = CGColorSpaceCreateDeviceRGB()
-            let gradColors = [
-                CGColor(red: 0.03, green: 0.12, blue: 0.42, alpha: 1),
-                CGColor(red: 0.05, green: 0.34, blue: 0.78, alpha: 1),
+            // Rich sunlit coastal ocean gradient filling upper backdrop
+            let seaColors = [
+                CGColor(red: 0.02, green: 0.18, blue: 0.48, alpha: 1),
+                CGColor(red: 0.05, green: 0.48, blue: 0.82, alpha: 1),
             ] as CFArray
-            if let grad = CGGradient(colorsSpace: cs, colors: gradColors, locations: [0, 1]) {
-                ctx.drawLinearGradient(grad, start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
+            if let g = CGGradient(colorsSpace: cs, colors: seaColors, locations: [0, 1]) {
+                ctx.drawLinearGradient(g, start: CGPoint(x: rect.midX, y: rect.maxY), end: CGPoint(x: rect.midX, y: rect.minY), options: [])
             }
 
-            // Lush emerald island platform filling lower/mid squircle
-            let islandRect = CGRect(x: rect.minX - 20, y: rect.minY - 20, width: rect.width + 40, height: rect.height * 0.62)
-            ctx.setFillColor(CGColor(red: 0.08, green: 0.62, blue: 0.22, alpha: 1))
-            ctx.fillEllipse(in: islandRect.insetBy(dx: -80, dy: -60))
-            ctx.setFillColor(CGColor(red: 0.12, green: 0.84, blue: 0.28, alpha: 1))
-            ctx.fillEllipse(in: islandRect.insetBy(dx: -50, dy: -30))
+            // Soft white foam + golden sandy beach arc + vibrant meadow island platform
+            ctx.setFillColor(CGColor(red: 0.88, green: 0.98, blue: 1.0, alpha: 0.72))
+            ctx.fillEllipse(in: CGRect(x: rect.minX - 110, y: rect.minY - 120, width: rect.width + 220, height: rect.height * 0.78))
+            ctx.setFillColor(CGColor(red: 0.94, green: 0.84, blue: 0.56, alpha: 1))
+            ctx.fillEllipse(in: CGRect(x: rect.minX - 100, y: rect.minY - 120, width: rect.width + 200, height: rect.height * 0.74))
+            ctx.setFillColor(CGColor(red: 0.20, green: 0.68, blue: 0.20, alpha: 1))
+            ctx.fillEllipse(in: CGRect(x: rect.minX - 90, y: rect.minY - 120, width: rect.width + 180, height: rect.height * 0.69))
 
-            // Deep pit accent under meanie
-            ctx.setFillColor(CGColor(red: 0.04, green: 0.04, blue: 0.06, alpha: 0.85))
-            ctx.fillEllipse(in: CGRect(x: rect.midX + 125, y: rect.minY + 135, width: 175, height: 68))
-
-            // Helper to stamp a BBC sprite cleanly (flipped to CoreGraphics bottom-up coords)
-            func drawSprite(_ id: Int, originX: CGFloat, originY: CGFloat, pxW: CGFloat, pxH: CGFloat) {
-                let sp = JCBDiggerAssets.sprites[id]
-                for sy in 0..<sp.height {
-                    for sx in 0..<sp.width {
-                        let lc = Int(sp.pixels[sy * sp.width + sx] & 15)
-                        if lc == 0 { continue }
-                        let phys = Int(l2p[lc] & 7)
-                        let (r, g, b) = rgb[phys]
-                        ctx.setFillColor(CGColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: 1))
-                        let ry = CGFloat(sp.height - 1 - sy)
-                        ctx.fill(CGRect(x: originX + CGFloat(sx) * pxW, y: originY + ry * pxH, width: pxW + 0.5, height: pxH + 0.5))
+            func drawBitmap(_ data: [UInt8], w: Int, h: Int, dst: CGRect, tint: (CGFloat, CGFloat, CGFloat)? = nil) {
+                var tinted = data
+                if let (tr, tg, tb) = tint {
+                    for i in stride(from: 0, to: tinted.count, by: 4) {
+                        tinted[i] = UInt8(min(255, CGFloat(tinted[i]) * tr))
+                        tinted[i + 1] = UInt8(min(255, CGFloat(tinted[i + 1]) * tg))
+                        tinted[i + 2] = UInt8(min(255, CGFloat(tinted[i + 2]) * tb))
                     }
+                }
+                tinted.withUnsafeBytes { raw in
+                    guard let dp = CGDataProvider(data: Data(raw) as CFData),
+                          let img = CGImage(
+                              width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+                              bytesPerRow: w * 4, space: cs,
+                              bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                              provider: dp, decode: nil, shouldInterpolate: true, intent: .defaultIntent
+                          ) else { return }
+                    ctx.draw(img, in: dst)
                 }
             }
 
-            // Large heroic yellow JCB 3CX cleanly framed inside squircle
-            let sX: CGFloat = 15
-            let sY: CGFloat = 8
-            let baseX = rect.minX + 185
-            let baseY = rect.minY + 250
-            drawSprite(7, originX: baseX - 90, originY: baseY + 50, pxW: sX, pxH: sY)
-            drawSprite(3, originX: baseX, originY: baseY, pxW: sX, pxH: sY)
-            drawSprite(19, originX: baseX + 180, originY: baseY + 100, pxW: sX, pxH: sY)
+            // Soft contact shadows
+            let shadow = HiResArtwork.renderShadow()
+            drawBitmap(shadow, w: 128, h: 64, dst: CGRect(x: rect.minX + 100, y: rect.minY + 195, width: 450, height: 110))
 
-            // Iconic magenta meanie on right edge clear of shovel
-            drawSprite(20, originX: rect.midX + 140, originY: rect.minY + 165, pxW: 16, pxH: 8)
+            // 3D deep earthen pit on right side
+            let pit = HiResArtwork.renderHole(depth: 2)
+            drawBitmap(pit, w: 128, h: 128, dst: CGRect(x: rect.midX + 95, y: rect.minY + 125, width: 250, height: 210))
+
+            // Heroic 3D yellow JCB 3CX (facing right, shovel slightly raised, rear boom dramatic)
+            let jcb = HiResArtwork.renderJCBComposite(dir: 3, shovelDown: false, hoeDown: true)
+            drawBitmap(jcb, w: 224, h: 192, dst: CGRect(x: rect.minX + 45, y: rect.minY + 150, width: 575, height: 492))
+
+            // Glossy 3D vibrant magenta Meanie peeking right out of the pit
+            let mBody = HiResArtwork.renderMeanieBody()
+            let mEyes = HiResArtwork.renderMeanieEyes(facing: 1)
+            let mRect = CGRect(x: rect.midX + 118, y: rect.minY + 175, width: 204, height: 204)
+            drawBitmap(mBody, w: 128, h: 128, dst: mRect, tint: (1.0, 0.24, 0.90))
+            drawBitmap(mEyes, w: 128, h: 128, dst: mRect)
         }
     }
 }

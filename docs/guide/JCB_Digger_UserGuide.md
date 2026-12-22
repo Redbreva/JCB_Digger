@@ -1,25 +1,25 @@
 ---
 title: JCB Digger
-subtitle: macOS Native Edition — Version 0.1
-cover: ../01_gameplay.png
-cover_alt: JCB Digger Authentic 1984 BBC Micro Edition
+subtitle: macOS Native Edition — Version 1.0
+cover: ../01_gameplay_hires.png
+cover_alt: JCB Digger 2027 Hi-Res Edition
 palette: 072A14 14803C FAF0B4
 ---
-**JCB Digger** is a faithful native macOS edition of the 1984 **Acornsoft** BBC Micro classic by **Jonathan Griffiths**. Take control of a bright yellow JCB 3CX digger across two sun-drenched islands — clearing overgrowth with your front loader shovel while digging deep pits with your rear backhoe to trap and bury the pursuing Meanies.
+**JCB Digger** is a faithful native macOS edition of the 1984 **Acornsoft** BBC Micro classic by **Jonathan Griffiths**. Take control of a gleaming yellow JCB 3CX digger across two sunlit islands — clearing overgrowth with your front loader shovel while digging deep pits with your rear backhoe to trap and bury the pursuing Meanies.
 
-Version **0.1** brings the authentic **1984 BBC Micro MODE 2** experience to macOS with crisp pixel-exact visuals, rounded island coastlines, faithful chip sound effects and title music, Top Eight high scores, and full support for keyboard and DualSense / Xbox game controllers. A modern **2027 Hi-Res** mode will arrive in Version **1.0**.
+Version **1.0** delivers both the full **2027 Hi-Res Diorama** presentation — animated sunlit ocean waves, curved sandy beaches, 3D-shaded terrain, glossy articulated JCB 3CX and Meanies, particle effects, floating score popups, and warm stereo marimba/bass music — and an instant live toggle (**F12** or **G**) back to the authentic **1984 BBC Micro MODE 2** look and sound.
 
 # Background
 
 Released by Acornsoft in 1984, *JCB Digger* challenged BBC Micro players to operate both ends of a real JCB 3CX at once: the **front loader shovel** to clear vegetation and fill pits, and the **rear backhoe** to excavate three-stage traps. Two sprawling, scrolling islands — complete with rounded shorelines, marsh ponds, gravel beds, and patrolling Meanies — gave the game an unmistakable charm and surprising tactical depth.
 
-This native macOS edition recreates both islands, all original artwork, stage colour shifts, scoring rules, and authentic sound effects directly from the 1984 release, wrapped in the collection's standard BBC Micro frame with modern controller support and persistent high scores.
+This native macOS edition preserves both islands, all scoring rules, stage colour shifts, and classic mechanics verbatim from the 1984 release, pairing them with a sunlit Metal HDR miniature diorama renderer, warm dual-mode stereo audio, DualSense / Xbox controller support with haptic rumble, and persistent Top Eight high scores.
 
 # Gallery
 
-| ![Title screen and island showcase](../00_title.png) | ![Island 1 gameplay (Stage 1)](../01_gameplay.png) |
+| ![2027 Hi-Res title screen](../00_title.png) | ![2027 Hi-Res Island 1 gameplay](../01_gameplay_hires.png) |
 |---|---|
-| ![Digging and trapping a Meanie (Stage 2)](../02_digging.png) | ![Controls screen (F6)](../03_controls.png) |
+| ![Stage 2 digging and trapped Meanie](../02_digging_hires.png) | ![Authentic 1984 BBC Micro mode (F12)](../03_bbc_micro.png) |
 
 # How to Play
 
@@ -35,7 +35,7 @@ You have **two goals** on each island while dodging the surrounding sea and mars
 1. **Drive with Arrow keys** (or `WASD` / `Z` `X` `:` `/`). Notice your JCB can drive safely on grass, undergrowth, gravel, and scrub, and stops automatically at the water's edge.
 2. **Hold `SHIFT`** (or `E`) to drop your **front shovel** and drive straight over rough patches. Watch each patch wipe away into flat grass for **+20** (undergrowth), **+30** (gravel), or **+40** (scrub).
 3. **Tap `SPACE` three times** in one spot to dig a **deep black pit** behind your JCB with the **rear backhoe**. Releasing `SPACE` lets you drive away immediately!
-4. When a Meanie wanders into your deep pit, **hold `SHIFT` and drive into the pit** to fill it back in and bury the Meanie (**+100** to **+300** points depending on stage).
+4. When a Meanie wanders into your deep pit (watch the glowing countdown ring!), **hold `SHIFT` and drive into the pit** to fill it back in and bury the Meanie (**+100** to **+300** points depending on stage).
 5. **Alternative trick:** Hold `SHIFT` and drive into a roaming Meanie to **scoop it into your bucket**, carry it to the sea edge, and tip it in! Releasing `SHIFT` drops it.
 
 ## Scoring, Lives & Progression
@@ -49,7 +49,7 @@ You have **two goals** on each island while dodging the surrounding sea and mars
 The game runs in a crisp **4:3 picture (1024 × 768)** above a strip of twelve red BBC function keys, inside an aspect-locked window that scales cleanly in full screen.
 
 - **Top bar:** your **SCORE** (left), the **HIGH** score (centre), and the current **STAGE** and **ISLAND** (right).
-- **Bottom bar (during play):** spare JCB **LIVES** icons (left), remaining **CLEAR** patches and **MEANIES** count (centre), and live **SHOVEL** / **HOE** status (right).
+- **Bottom bar (during play):** spare JCB **LIVES** icons (left), remaining **CLEAR** patches and **MEANIES** count (centre), and a live contextual action prompt (right).
 - **Function-key strip:** press a function key or click it directly. Blue keys are active; dimmed keys are unavailable right now.
 
 ## Function Keys
@@ -58,8 +58,8 @@ The game runs in a crisp **4:3 picture (1024 × 768)** above a strip of twelve r
 |---|---|
 | F1 | **PLAY** from the title screen; **RESUME** when paused |
 | F2 | **PAUSE** and resume gameplay |
-| F3 | **SOUND** effects and title music on / off |
-| F4 | **MUSIC** (dimmed in v0.1 BBC mode; enabled with Hi-Res in v1.0) |
+| F3 | **SOUND** effects on / off |
+| F4 | **MUSIC** on / off (2027 Hi-Res mode) |
 | F5 | **HI-SCORES:** view the Top Eight Diggers table (title screen) |
 | F6 | **CONTROLS:** view keyboard and controller bindings and battery level |
 | F7 | **BRIEFING:** quick rules and scoring summary (title screen) |
@@ -67,11 +67,11 @@ The game runs in a crisp **4:3 picture (1024 × 768)** above a strip of twelve r
 | F9 | Unused |
 | F10 | **FULLSCRN:** toggle full screen |
 | F11 | **END GAME / TITLE:** end the current run and return to the title screen |
-| F12 | **HI-RES:** dimmed in v0.1 BBC mode (2027 Hi-Res toggle arrives in v1.0) |
+| F12 | **HI-RES:** switch live between **2027 Hi-Res** and **1984 BBC Micro** modes |
 
 # Controls & Game Controllers
 
-The keyboard always works. When a DualSense or Xbox controller is connected, press **F8** (on the title screen or while paused) to switch to **JOYSTICK** mode with haptic rumble and light-bar feedback. If a controller disconnects or its battery runs flat mid-game, the game **pauses automatically** — reconnect to resume on controller, or continue on keyboard. A non-blocking low-battery banner also appears when controller charge drops to **20% or below**. You can also pause or end the current game from the **Game** menu in the macOS menu bar.
+The keyboard always works. When a DualSense or Xbox controller is connected, press **F8** (on the title screen or while paused) to switch to **JOYSTICK** mode with haptic rumble and light-bar feedback. If a controller disconnects or its battery runs flat mid-game, the game **pauses automatically** — reconnect to resume on controller, or continue on keyboard. A non-blocking low-battery banner also appears when controller charge drops to **20% or below**. You can also pause, end the game, or toggle display mode from the **Game** menu in the macOS menu bar.
 
 | Action | Keyboard | DualSense / Xbox (F8 JOYSTICK) |
 |---|---|---|
@@ -82,13 +82,14 @@ The keyboard always works. When a DualSense or Xbox controller is connected, pre
 | Rear Backhoe (Dig / Deepen Pit) | Tap Space (3× for deep pit) | Tap Circle / B · R1 / RB · R2 / RT |
 | Pause / Resume | P · Delete · Esc · F2 | Options / Menu |
 | Back / Close Page | Esc or same F-key | Circle / B |
-| Sound · Full Screen | F3 / Q · F10 | — |
+| Sound · Music | F3 / Q · F4 | — |
+| Display · Full Screen | F12 or G · F10 | — |
 | End Game | F11 | — |
 
 # Display, Audio & Saves
 
-- **Display Mode:** Version **0.1** renders the authentic **1984 BBC Micro MODE 2** picture (160 × 256 pixels, double-wide 4:3 CRT aspect, dynamic stage palette swaps) using nearest-neighbour scaling so every pixel stays razor sharp. Press **F10** to toggle full screen.
-- **Audio:** Authentic 3-tone and noise chip audio (**F3** / `Q`) reproduces the engine dig rumble, hit warble, digging and burying chimes, wave-clear fanfare, and the classic title screen tune.
+- **Display Modes:** Press **F12** (or **G**) at any time to switch live between **2027 Hi-Res Diorama** (animated ocean, smooth 60 FPS motion, 3D artwork, subtle HDR bloom) and the authentic **1984 BBC Micro MODE 2** display. Press **F10** to toggle full screen.
+- **Audio:** Stereo sound effects (**F3** / `Q`) and music (**F4**) adapt automatically to the selected mode — warm marimba, acoustic bass, diesel purr, and earthy foley in Hi-Res, authentic 3-tone and noise chip audio in BBC mode.
 - **Top Eight High Scores:** Saved automatically in `~/Library/Application Support/JCB Digger/highscores.json` (default table seeded to **Acornsoft** at **1,000 points**, matching the 1984 original).
 
 # Credits

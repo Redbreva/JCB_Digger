@@ -60,6 +60,18 @@ public enum HapticEvent: Equatable, Sendable {
     case stageClear
 }
 
+public enum VisualEvent: Equatable, Sendable {
+    case terrainCleared(worldX: Int, worldY: Int, tile: UInt8, points: Int)
+    case dugHole(worldX: Int, worldY: Int, depth: Int)
+    case filledHole(worldX: Int, worldY: Int)
+    case meanieBuried(worldX: Int, worldY: Int, points: Int)
+    case meanieDrowned(worldX: Int, worldY: Int, points: Int)
+    case playerDied(worldX: Int, worldY: Int)
+    case stageCleared
+    case islandCleared
+    case extraLife(worldX: Int, worldY: Int)
+}
+
 public struct InputState: Equatable, Sendable {
     public var left: Bool = false
     public var right: Bool = false
@@ -267,6 +279,18 @@ public final class JCBDiggerGame {
 
     public private(set) var pendingSounds: [SoundEvent] = []
     public private(set) var pendingHaptics: [HapticEvent] = []
+    public private(set) var pendingVisualEvents: [VisualEvent] = []
+
+    // Smooth 60 FPS interpolation snapshots
+    public private(set) var prevPlayerX: Int = 0x24
+    public private(set) var prevPlayerY: Int = 0x84
+    public private(set) var prevCamX: Int = 0
+    public private(set) var prevCamY: Int = 0
+    public private(set) var prevMeaniePos: [Int: (Int, Int)] = [:]
+
+    public var tickAlpha: Float {
+        Float(min(1.0, max(0.0, tickAccumulator / Self.fixedTickDuration)))
+    }
 
     public let highScores: JCBDiggerHighScoreStore
 
@@ -325,6 +349,22 @@ public final class JCBDiggerGame {
         return out
     }
 
+    public func consumeVisualEvents() -> [VisualEvent] {
+        let out = pendingVisualEvents
+        pendingVisualEvents.removeAll(keepingCapacity: true)
+        return out
+    }
+
+    private func snapshotPreviousPositions() {
+        prevPlayerX = player.x
+        prevPlayerY = player.y
+        prevCamX = camX
+        prevCamY = camY
+        for m in meanies {
+            prevMeaniePos[m.slot] = (m.x, m.y)
+        }
+    }
+
     // MARK: - Navigation
 
     public func startNewGame() {
@@ -343,6 +383,8 @@ public final class JCBDiggerGame {
         prevBackhoeHeld = false
         pendingSounds.removeAll()
         pendingHaptics.removeAll()
+        pendingVisualEvents.removeAll()
+        snapshotPreviousPositions()
         engineActive = false
     }
 
@@ -450,6 +492,7 @@ public final class JCBDiggerGame {
             extraLifeAwarded = true
             spareLives += 1
             pendingSounds.append(.extraLife)
+            pendingVisualEvents.append(.extraLife(worldX: player.x, worldY: player.y))
         }
     }
 
@@ -526,6 +569,7 @@ public final class JCBDiggerGame {
         // Center camera roughly on player start (bottom-left grass landing)
         camX = 0
         camY = 0
+        snapshotPreviousPositions()
     }
 
     // MARK: - Simulation Update
@@ -599,6 +643,8 @@ public final class JCBDiggerGame {
     }
 
     private func stepPlaying(input: InputState) {
+        snapshotPreviousPositions()
+
         // 16-bit pressure/fuel timer (sub_c1388)
         pressureLow += 1
         if pressureLow >= 256 {
@@ -634,6 +680,7 @@ public final class JCBDiggerGame {
         if clearableRemaining <= 0 {
             setEngine(false)
             pendingSounds.append(.islandClear)
+            pendingVisualEvents.append(.islandCleared)
             islandBonusStepsLeft = 100
             mode = .islandClear
             return
@@ -652,6 +699,7 @@ public final class JCBDiggerGame {
                 setEngine(false)
                 pendingSounds.append(.stageClear)
                 pendingHaptics.append(.stageClear)
+                pendingVisualEvents.append(.stageCleared)
                 stageClearDelay = 30
                 mode = .stageClear
                 return
@@ -699,7 +747,7 @@ public final class JCBDiggerGame {
             meanies[mi].y = cy
             // Dropping/drowning over sea (c1b1a..c1b27)
             if tileAt(worldX: cx, worldY: cy) == 3 {
-                killMeanie(slot: slot)
+                killMeanie(slot: slot, drowned: true)
             }
         }
 
@@ -735,6 +783,7 @@ public final class JCBDiggerGame {
                         addScore(pts)
                         pendingSounds.append(.digBury)
                         pendingHaptics.append(.terrainClear)
+                        pendingVisualEvents.append(.terrainCleared(worldX: probeX, worldY: probeY, tile: tile, points: pts))
                     }
                 }
             }
@@ -749,10 +798,11 @@ public final class JCBDiggerGame {
             if let trappedSlot = h.trappedMeanieSlot {
                 h.trappedMeanieSlot = nil
                 h.escapeTimer = 0
-                killMeanie(slot: trappedSlot)
+                killMeanie(slot: trappedSlot, drowned: false)
             }
             if h.depth < 0 {
                 holes[hi] = nil
+                pendingVisualEvents.append(.filledHole(worldX: h.x, worldY: h.y))
             } else {
                 holes[hi] = h
             }
@@ -791,6 +841,7 @@ public final class JCBDiggerGame {
                 holes[hi] = h
                 pendingSounds.append(.digBury)
                 pendingHaptics.append(.dig)
+                pendingVisualEvents.append(.dugHole(worldX: h.x, worldY: h.y, depth: h.depth))
             }
             return
         }
@@ -802,6 +853,7 @@ public final class JCBDiggerGame {
             holes[freeIdx] = HoleState(x: dx, y: dy, depth: 0)
             pendingSounds.append(.digBury)
             pendingHaptics.append(.dig)
+            pendingVisualEvents.append(.dugHole(worldX: dx, worldY: dy, depth: 0))
         }
     }
 
@@ -815,16 +867,23 @@ public final class JCBDiggerGame {
         return nil
     }
 
-    private func killMeanie(slot: Int) {
+    private func killMeanie(slot: Int, drowned: Bool) {
         if player.carriedMeanieSlot == slot {
             player.carriedMeanieSlot = nil
         }
         guard let idx = meanies.firstIndex(where: { $0.slot == slot }) else { return }
+        let mx = meanies[idx].x
+        let my = meanies[idx].y
         meanies[idx].status = .dead
         let pts = JCBTables.meaniePointsByStage[min(4, max(0, stage))]
         addScore(pts)
         pendingSounds.append(.digBury)
         pendingHaptics.append(.buryKill)
+        if drowned {
+            pendingVisualEvents.append(.meanieDrowned(worldX: mx, worldY: my, points: pts))
+        } else {
+            pendingVisualEvents.append(.meanieBuried(worldX: mx, worldY: my, points: pts))
+        }
     }
 
     private func updateMeanies() {
@@ -908,6 +967,7 @@ public final class JCBDiggerGame {
         setEngine(false)
         pendingSounds.append(.splashHit)
         pendingHaptics.append(.playerDeath)
+        pendingVisualEvents.append(.playerDied(worldX: player.x, worldY: player.y))
         let sx = player.x - camX
         let sy = player.y - camY
         dyingState = DyingState(
@@ -1052,5 +1112,6 @@ public final class JCBDiggerGame {
         }
         if let tc = clearTargetCell { self.clearTargetCell = tc }
         if let cp = clearProgress { self.clearProgress = cp }
+        snapshotPreviousPositions()
     }
 }

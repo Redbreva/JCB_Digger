@@ -38,23 +38,23 @@ struct GlyphInfo {
 
 final class Atlas {
     let texture: MTLTexture
-    let size: Int = 2048
+    let size: Int = 4096
     private var rects: [String: AtlasRect] = [:]
     var glyphs: [FontStyle: [Character: GlyphInfo]] = [:]
 
     init?(device: MTLDevice) {
-        let size = 2048
+        let size = 4096
         var pixels = [UInt8](repeating: 0, count: size * size * 4)
         var rects: [String: AtlasRect] = [:]
         var glyphs: [FontStyle: [Character: GlyphInfo]] = [:]
-        var cursorX = 4
-        var cursorY = 4
+        var cursorX = 8
+        var cursorY = 8
         var rowH = 0
 
         func packRGBA(name: String?, w: Int, h: Int, data: [UInt8]) -> AtlasRect {
-            if cursorX + w + 4 >= size {
-                cursorX = 4
-                cursorY += rowH + 4
+            if cursorX + w + 8 >= size {
+                cursorX = 8
+                cursorY += rowH + 8
                 rowH = 0
             }
             let x0 = cursorX
@@ -64,7 +64,7 @@ final class Atlas {
                 let src = r * w * 4
                 pixels.replaceSubrange(dst..<(dst + w * 4), with: data[src..<(src + w * 4)])
             }
-            cursorX += w + 4
+            cursorX += w + 8
             rowH = max(rowH, h)
             let f = Float(size)
             let rect = AtlasRect(
@@ -75,10 +75,50 @@ final class Atlas {
             return rect
         }
 
-        // Solid white swatch
+        // Solid white & VFX particles
         _ = packRGBA(name: "white", w: 8, h: 8, data: [UInt8](repeating: 255, count: 8 * 8 * 4))
+        _ = packRGBA(name: "vfx_dot", w: 64, h: 64, data: HiResArtwork.renderGlowDot())
+        _ = packRGBA(name: "vfx_puff", w: 64, h: 64, data: HiResArtwork.renderPuff())
+        _ = packRGBA(name: "vfx_clod", w: 64, h: 64, data: HiResArtwork.renderClod())
+        _ = packRGBA(name: "vfx_ring", w: 128, h: 128, data: HiResArtwork.renderRing())
+        _ = packRGBA(name: "hr_shadow", w: 128, h: 64, data: HiResArtwork.renderShadow())
 
-        // Pack crisp 4x-wide, 2x-tall (BBC 2:1 pixel aspect) previews of sprites for title screen & lives HUD
+        // 2027 Hi-Res Diorama Terrain Tiles (128x128)
+        let grass0 = HiResArtwork.renderGrassTile(variant: 0)
+        _ = packRGBA(name: "hr_grass", w: 128, h: 128, data: grass0)
+        _ = packRGBA(name: "hr_undergrowth", w: 128, h: 128, data: HiResArtwork.renderUndergrowthTile())
+        _ = packRGBA(name: "hr_gravel", w: 128, h: 128, data: HiResArtwork.renderGravelTile())
+        _ = packRGBA(name: "hr_marsh", w: 128, h: 128, data: HiResArtwork.renderMarshTile())
+        _ = packRGBA(name: "hr_scrub", w: 128, h: 128, data: HiResArtwork.renderScrubTile())
+
+        // Rounded sandy-beach & ocean-foam coastline corners (0=NW, 1=NE, 2=SW, 3=SE)
+        for i in 0..<4 {
+            _ = packRGBA(name: "hr_corner_\(i)", w: 128, h: 128, data: HiResArtwork.renderShoreCorner(index: i, baseTile: grass0))
+            _ = packRGBA(name: "hr_edge_\(i)", w: 128, h: 128, data: HiResArtwork.renderShoreMaskAlpha(index: i))
+        }
+
+        // 3-stage earthen pits (128x128)
+        for d in 0..<3 {
+            _ = packRGBA(name: "hr_hole_\(d)", w: 128, h: 128, data: HiResArtwork.renderHole(depth: d))
+        }
+
+        // Hero 3D JCB 3CX (224x192, all 4 directions x shovel up/down x hoe up/down = 16 seamless poses!)
+        for dir in 0..<4 {
+            for sDown in 0...1 {
+                for hDown in 0...1 {
+                    let key = "hr_jcb_\(dir)_\(sDown)_\(hDown)"
+                    _ = packRGBA(name: key, w: 224, h: 192, data: HiResArtwork.renderJCBComposite(dir: dir, shovelDown: sDown == 1, hoeDown: hDown == 1))
+                }
+            }
+        }
+
+        // Glossy 3D Meanie body + 4 directional eyes/mouth overlays
+        _ = packRGBA(name: "hr_meanie_body", w: 128, h: 128, data: HiResArtwork.renderMeanieBody())
+        for f in 0..<4 {
+            _ = packRGBA(name: "hr_meanie_eyes_\(f)", w: 128, h: 128, data: HiResArtwork.renderMeanieEyes(facing: f))
+        }
+
+        // Authentic BBC MODE 2 small previews (for lives icons & BBC mode overlays)
         let l2p = JCBDiggerAssets.paletteLogicalToPhysical
         let rgb = JCBDiggerAssets.physicalRGB
         func packBBCSprite(name: String, id: Int, scaleX: Int, scaleY: Int, transparentZero: Bool = true) {
@@ -102,21 +142,16 @@ final class Atlas {
             }
             _ = packRGBA(name: name, w: w, h: h, data: buf)
         }
-
-        // JCB facing right (ID 3), left (ID 1), and composite side-view preview with shovel & boom
         packBBCSprite(name: "jcb_right", id: 3, scaleX: 6, scaleY: 3)
         packBBCSprite(name: "jcb_left", id: 1, scaleX: 6, scaleY: 3)
-        packBBCSprite(name: "meanie_right", id: 22, scaleX: 8, scaleY: 4)
         packBBCSprite(name: "meanie_left", id: 20, scaleX: 8, scaleY: 4)
         packBBCSprite(name: "tile_grass", id: 24, scaleX: 4, scaleY: 2, transparentZero: false)
         packBBCSprite(name: "tile_undergrowth", id: 25, scaleX: 4, scaleY: 2, transparentZero: false)
-        packBBCSprite(name: "tile_gravel", id: 26, scaleX: 4, scaleY: 2, transparentZero: false)
         packBBCSprite(name: "tile_sea", id: 27, scaleX: 4, scaleY: 2, transparentZero: false)
-        packBBCSprite(name: "tile_marsh", id: 28, scaleX: 4, scaleY: 2, transparentZero: false)
         packBBCSprite(name: "tile_scrub", id: 29, scaleX: 4, scaleY: 2, transparentZero: false)
         packBBCSprite(name: "hole_deep", id: 36, scaleX: 6, scaleY: 3)
 
-        // Composite JCB icon for title screen & lives HUD (body + raised shovel + raised boom, facing right)
+        // Composite BBC JCB for retro overlays
         do {
             let sx = 6, sy = 3
             let cw = 32 * sx
@@ -143,7 +178,6 @@ final class Atlas {
                     }
                 }
             }
-            // Body 3 at (6, 6), raised rear boom 7 at (6-6, 6-1), raised front shovel 19 at (6+12, 6+6)
             stamp(7, ox: 0, oy: 5)
             stamp(3, ox: 6, oy: 6)
             stamp(19, ox: 18, oy: 12)

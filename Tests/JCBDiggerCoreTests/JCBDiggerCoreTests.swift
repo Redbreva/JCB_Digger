@@ -283,4 +283,23 @@ final class JCBDiggerCoreTests: XCTestCase {
         XCTAssertEqual(session.cycleMode(), .keys)
         XCTAssertEqual(session.mode, .keys)
     }
+
+    func testVisualEventsAndInterpolationSnapshots() {
+        let (game, url) = makeGame()
+        defer { try? FileManager.default.removeItem(at: url) }
+        game.startNewGame()
+        let startX = game.player.x
+        let wx = 4 * 16 + 4
+        let wy = JCBDiggerGame.worldHeight - 27 * 32 - 8
+        game._setStateForTesting(player: PlayerState(x: wx, y: wy, facing: .right), meanies: [], holes: [])
+        XCTAssertEqual(game.prevPlayerX, wx)
+        game.stepOneTick(input: InputState(right: true))
+        XCTAssertEqual(game.prevPlayerX, wx)
+        XCTAssertEqual(game.player.x, wx + 1)
+        XCTAssertNotEqual(startX, game.player.x)
+
+        game.performBackhoeDig()
+        let events = game.consumeVisualEvents()
+        XCTAssertTrue(events.contains { if case .dugHole = $0 { return true }; return false })
+    }
 }

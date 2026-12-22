@@ -3,6 +3,7 @@ import BBCController
 import BBCFrame
 import Foundation
 import JCBDiggerCore
+import simd
 
 protocol GameSceneHost: AnyObject {
     func toggleFullScreen()
@@ -30,8 +31,8 @@ private struct PictureBatch {
         batch.text(s, x: px0 + x * sx, y: py0 + y * sy, size: size * sy, style: style, align: align, color: color)
     }
 
-    mutating func sprite(_ name: String, x: Float, y: Float, w: Float, h: Float, color: RGBA = RGBA(1, 1, 1, 1)) {
-        batch.sprite(name, x: px0 + x * sx, y: py0 + y * sy, w: w * sx, h: h * sy, color: color)
+    mutating func sprite(_ name: String, x: Float, y: Float, w: Float, h: Float, rotation: Float = 0, color: RGBA = RGBA(1, 1, 1, 1)) {
+        batch.sprite(name, x: px0 + x * sx, y: py0 + y * sy, w: w * sx, h: h * sy, rotation: rotation, color: color)
     }
 }
 
@@ -40,18 +41,28 @@ final class GameScene {
     static let picH: Float = 768
     static let topHudH: Float = 44
     static let botHudH: Float = 24
+    static let pfH: Float = picH - topHudH - botHudH // 700
 
-    // Authentic BBC Micro MODE 2 / MODE 7 palette
+    // Palette
     static let bbcRed = color(1.0, 0.14, 0.14)
-    static let bbcGreen = color(0.10, 0.96, 0.30)
-    static let bbcYellow = color(1.0, 0.94, 0.10)
-    static let bbcBlue = color(0.18, 0.45, 1.0)
-    static let bbcMagenta = color(1.0, 0.16, 0.92)
-    static let bbcCyan = color(0.08, 0.96, 1.0)
+    static let bbcGreen = color(0.16, 0.94, 0.34)
+    static let bbcYellow = color(1.0, 0.92, 0.14)
+    static let bbcBlue = color(0.18, 0.48, 1.0)
+    static let bbcMagenta = color(1.0, 0.22, 0.92)
+    static let bbcCyan = color(0.14, 0.94, 1.0)
     static let bbcWhite = color(0.96, 0.98, 1.0)
-    static let bbcMuted = color(0.62, 0.70, 0.80)
-    static let panelBg = color(0.01, 0.02, 0.06, 0.92)
-    static let panelEdge = color(1.0, 0.88, 0.12, 0.95)
+    static let bbcMuted = color(0.68, 0.76, 0.86)
+    static let panelBg = color(0.015, 0.04, 0.08, 0.90)
+    static let panelEdge = color(1.0, 0.88, 0.16, 0.95)
+
+    // Stage-tinted glossy 3D Meanie colours matching &0E43: Cyan, Ruby Red, Cobalt Blue, Magenta, Charcoal
+    static let stageMeanieColors: [RGBA] = [
+        color(0.10, 0.95, 1.00), // Stage 1: Electric Cyan
+        color(0.98, 0.20, 0.24), // Stage 2: Ruby Red
+        color(0.26, 0.50, 1.00), // Stage 3: Cobalt Blue
+        color(0.98, 0.24, 0.92), // Stage 4: Vibrant Magenta
+        color(0.28, 0.32, 0.40), // Stage 5: Glossy Charcoal
+    ]
 
     weak var host: GameSceneHost?
     let renderer: Renderer
@@ -59,7 +70,15 @@ final class GameScene {
     let input: InputManager
     let game: JCBDiggerGame
     let fb = Mode2Framebuffer()
+    let vfx = VFXEngine()
     var controllerSession: BBCControllerSession { input.controllerSession }
+
+    var displayMode: DisplayMode = .modern {
+        didSet {
+            audio.hiResMode = (displayMode == .modern)
+            UserDefaults.standard.set(displayMode.rawValue, forKey: "displayMode")
+        }
+    }
 
     var hostViewSize: CGSize = FrameLayout.logical
     var stripRect: CGRect = FrameLayout.fit(FrameLayout.logical).strip
@@ -71,12 +90,21 @@ final class GameScene {
     private var prevPausePressed = false
     private var prevConfirmPressed = false
     private var prevBackPressed = false
+    private var exhaustTimer: Float = 0
 
     init(renderer: Renderer, audio: AudioEngine, input: InputManager, game: JCBDiggerGame = JCBDiggerGame()) {
         self.renderer = renderer
         self.audio = audio
         self.input = input
         self.game = game
+
+        if let saved = UserDefaults.standard.object(forKey: "displayMode") as? Int,
+           let mode = DisplayMode(rawValue: saved) {
+            self.displayMode = mode
+        } else {
+            self.displayMode = .modern
+        }
+        audio.hiResMode = (self.displayMode == .modern)
 
         input.onFKey = { [weak self] f in self?.pressKey(f) }
         input.onStartOrConfirm = { [weak self] in self?.handleConfirm() }
@@ -105,11 +133,13 @@ final class GameScene {
         switch game.mode {
         case .title:
             showBriefing = false
+            vfx.reset()
             game.startNewGame()
         case .highScores, .controls:
             showBriefing = false
             game.returnToTitle()
         case .gameOver:
+            vfx.reset()
             game.startNewGame()
         case .highScoreEntry:
             let finalName = entryName.trimmingCharacters(in: .whitespaces)
@@ -151,6 +181,7 @@ final class GameScene {
                 controllerSession.clearPauseBanner()
                 game.togglePause()
             } else if game.mode == .title || game.mode == .gameOver || game.mode == .highScores || game.mode == .controls {
+                vfx.reset()
                 game.startNewGame()
             }
         case 2: // PAUSE
@@ -160,6 +191,10 @@ final class GameScene {
             }
         case 3: // SOUND
             audio.enabled.toggle()
+        case 4: // MUSIC (Hi-Res only)
+            if displayMode == .modern {
+                audio.musicEnabled.toggle()
+            }
         case 5: // HI-SCORES
             if game.mode == .highScores {
                 game.returnToTitle()
@@ -189,14 +224,18 @@ final class GameScene {
             if game.mode == .playing || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear || game.mode == .paused || game.mode == .gameOver {
                 showBriefing = false
                 controllerSession.clearPauseBanner()
+                vfx.reset()
                 game.returnToTitle()
             }
+        case 12: // Live HI-RES / BBC toggle
+            displayMode = (displayMode == .modern) ? .micro : .modern
         default:
             break
         }
     }
 
     func stripKeys() -> [StripKey] {
+        let isHiRes = (displayMode == .modern)
         let isTitle = game.mode == .title
         let isPlaying = game.mode == .playing || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear
         let isPaused = game.mode == .paused
@@ -204,6 +243,7 @@ final class GameScene {
         let f1State: StripKey.State = isPlaying ? .on : ((isTitle || isPaused || game.mode == .gameOver) ? .normal : .dim)
         let f2State: StripKey.State = isPaused ? .on : (isPlaying ? .normal : .dim)
         let f3State: StripKey.State = audio.enabled ? .on : .normal
+        let f4State: StripKey.State = isHiRes ? (audio.musicEnabled ? .on : .normal) : .dim
         let f5State: StripKey.State = game.mode == .highScores ? .on : ((isTitle || game.mode == .gameOver || game.mode == .controls) ? .normal : .dim)
         let f6State: StripKey.State = game.mode == .controls ? .on : ((isTitle || game.mode == .gameOver || game.mode == .highScores) ? .normal : .dim)
         let f7State: StripKey.State = showBriefing ? .on : (isTitle ? .normal : .dim)
@@ -215,7 +255,7 @@ final class GameScene {
             StripKey(label: "F1", title: f1Label, state: f1State),
             StripKey(label: "F2", title: "PAUSE", status: isPaused ? "ON" : "", state: f2State),
             StripKey(label: "F3", title: "SOUND", status: audio.enabled ? "ON" : "OFF", state: f3State),
-            StripKey(label: "F4", title: "MUSIC", status: "BBC", state: .dim),
+            StripKey(label: "F4", title: "MUSIC", status: isHiRes ? (audio.musicEnabled ? "ON" : "OFF") : "BBC", state: f4State),
             StripKey(label: "F5", title: "HI-SCORES", state: f5State),
             StripKey(label: "F6", title: "CONTROLS", state: f6State),
             StripKey(label: "F7", title: "BRIEFING", state: f7State),
@@ -223,7 +263,7 @@ final class GameScene {
             StripKey.unused(9),
             StripKey(label: "F10", title: "FULLSCRN", state: .normal),
             StripKey.endGame(isActiveGame: isPlaying || isPaused, state: f11State),
-            StripKey(label: "F12", title: "HI-RES", status: "BBC", state: .dim),
+            StripKey(label: "F12", title: "HI-RES", status: isHiRes ? "ON" : "BBC", state: isHiRes ? .on : .normal),
         ]
     }
 
@@ -276,6 +316,7 @@ final class GameScene {
 
         let wasEntry = (game.mode == .highScoreEntry)
         let inp = input.currentInput()
+        let prevPX = game.player.x, prevPY = game.player.y
         game.update(dt: dt, input: inp)
 
         if game.mode == .highScoreEntry && !wasEntry {
@@ -285,13 +326,49 @@ final class GameScene {
             input.textEntryActive = false
         }
 
+        // Dispatch audio, haptics, and VFX events
         for snd in game.consumeSounds() {
             audio.play(snd)
         }
         for hap in game.consumeHaptics() {
             input.playHaptic(hap)
         }
-        audio.setTitleMusic(game.mode == .title && !showBriefing)
+        for ev in game.consumeVisualEvents() {
+            switch ev {
+            case let .terrainCleared(wx, wy, tile, pts):
+                vfx.spawnTerrainClear(wx: Float(wx), wy: Float(wy), tile: tile, points: pts)
+            case let .dugHole(wx, wy, depth):
+                vfx.spawnDig(wx: Float(wx), wy: Float(wy), depth: depth)
+            case .filledHole:
+                break
+            case let .meanieBuried(wx, wy, pts):
+                vfx.spawnMeanieBury(wx: Float(wx), wy: Float(wy), points: pts)
+            case let .meanieDrowned(wx, wy, pts):
+                vfx.spawnWaterSplash(wx: Float(wx), wy: Float(wy), points: pts)
+            case let .playerDied(wx, wy):
+                vfx.spawnPlayerHit(wx: Float(wx), wy: Float(wy))
+            case .stageCleared:
+                vfx.spawnBannerPopup(text: "WAVE CLEARED!", wx: Float(game.player.x), wy: Float(game.player.y), col: Self.bbcCyan)
+            case .islandCleared:
+                vfx.spawnBannerPopup(text: "+1000 ISLAND BONUS!", wx: Float(game.player.x), wy: Float(game.player.y), col: Self.bbcYellow)
+            case let .extraLife(wx, wy):
+                vfx.spawnBannerPopup(text: "1-UP!", wx: Float(wx), wy: Float(wy), col: Self.bbcGreen)
+            }
+        }
+
+        // Gentle diesel exhaust puffs while driving in Hi-Res mode
+        if displayMode == .modern && game.mode == .playing && (game.player.x != prevPX || game.player.y != prevPY) {
+            exhaustTimer -= Float(dt)
+            if exhaustTimer <= 0 {
+                exhaustTimer = 0.14
+                vfx.spawnExhaustPuff(wx: Float(game.player.x + 6), wy: Float(game.player.y + 8))
+            }
+        }
+        vfx.update(dt: Float(dt))
+
+        let isTitleMusic = (game.mode == .title && !showBriefing)
+        let isPlayMusic = (game.mode == .playing || game.mode == .islandClear || game.mode == .stageClear)
+        audio.setMusicContext(active: isTitleMusic || (displayMode == .modern && isPlayMusic), isTitle: isTitleMusic)
         input.updateLightBar(mode: game.mode)
 
         buildFrame(frame)
@@ -312,21 +389,28 @@ final class GameScene {
 
         var p = PictureBatch(batch: SpriteBatch(atlas: renderer.atlas), px0: px0, py0: py0, sx: sx, sy: sy)
 
+        let isHiRes = (displayMode == .modern)
         let inGameCanvas = (game.mode == .playing || game.mode == .paused || game.mode == .dying || game.mode == .islandClear || game.mode == .stageClear || game.mode == .gameOver)
-        if inGameCanvas {
-            fb.render(game: game)
-            frame.playfieldRGBA = fb.pixels
-            frame.showPlayfield = true
+
+        if isHiRes {
+            buildHiResWorld(into: frame, inGameCanvas: inGameCanvas)
         } else {
-            frame.showPlayfield = false
-            p.rect(x: 0, y: 0, w: Self.picW, h: Self.picH, color: color(0.0, 0.0, 0.04))
+            frame.ocean = nil
+            if inGameCanvas {
+                fb.render(game: game)
+                frame.playfieldRGBA = fb.pixels
+                frame.showPlayfield = true
+            } else {
+                frame.showPlayfield = false
+                p.rect(x: 0, y: 0, w: Self.picW, h: Self.picH, color: color(0.0, 0.0, 0.04))
+            }
         }
 
         // Top 44 pt HUD & Bottom 24 pt HUD bars
-        p.rect(x: 0, y: Self.picH - Self.topHudH, w: Self.picW, h: Self.topHudH, color: color(0, 0, 0, 1))
-        p.rect(x: 0, y: Self.picH - Self.topHudH, w: Self.picW, h: 2, color: Self.bbcBlue)
-        p.rect(x: 0, y: 0, w: Self.picW, h: Self.botHudH, color: color(0, 0, 0, 1))
-        p.rect(x: 0, y: Self.botHudH - 2, w: Self.picW, h: 2, color: Self.bbcBlue)
+        p.rect(x: 0, y: Self.picH - Self.topHudH, w: Self.picW, h: Self.topHudH, color: color(0.01, 0.03, 0.07, isHiRes ? 0.96 : 1.0))
+        p.rect(x: 0, y: Self.picH - Self.topHudH, w: Self.picW, h: 2, color: isHiRes ? color(0.95, 0.78, 0.16) : Self.bbcBlue)
+        p.rect(x: 0, y: 0, w: Self.picW, h: Self.botHudH, color: color(0.01, 0.03, 0.07, isHiRes ? 0.96 : 1.0))
+        p.rect(x: 0, y: Self.botHudH - 2, w: Self.picW, h: 2, color: isHiRes ? color(0.95, 0.78, 0.16) : Self.bbcBlue)
 
         // Top HUD text
         let scoreStr = String(format: "SCORE %06d", game.score)
@@ -336,12 +420,16 @@ final class GameScene {
         p.text(highStr, x: Self.picW * 0.5, y: Self.picH - 31, size: 22, align: .center, color: Self.bbcCyan)
         p.text(stageStr, x: Self.picW - 24, y: Self.picH - 31, size: 20, align: .right, color: Self.bbcGreen)
 
-        // Bottom HUD: spare lives (left), progress (mid-left), dynamic contextual hint (right)
+        // Bottom HUD
         if inGameCanvas {
             let shownLives = min(5, max(0, game.spareLives))
             p.text("LIVES", x: 16, y: 5, size: 12, align: .left, color: Self.bbcWhite)
             for i in 0..<shownLives {
-                p.sprite("jcb_right", x: 74 + Float(i) * 28, y: 11, w: 24, h: 14)
+                if isHiRes {
+                    p.sprite("hr_jcb_3_0_0", x: 76 + Float(i) * 30, y: 12, w: 28, h: 24)
+                } else {
+                    p.sprite("jcb_right", x: 74 + Float(i) * 28, y: 11, w: 24, h: 14)
+                }
             }
             p.text("CLEAR \(game.clearableRemaining) · MEANIES \(game.meaniesRemaining)",
                    x: 410, y: 5, size: 12, align: .center, color: Self.bbcYellow)
@@ -368,8 +456,22 @@ final class GameScene {
             p.text(hintText, x: Self.picW - 16, y: 5, size: 11, align: .right, color: hintColor)
         } else {
             p.text("ACORNSOFT · 1984", x: 20, y: 5, size: 12, align: .left, color: Self.bbcMuted)
-            p.text("AUTHENTIC BBC MICRO MODE 2 PORT", x: Self.picW * 0.5, y: 5, size: 12, align: .center, color: Self.bbcCyan)
-            p.text("v0.1 PREVIEW", x: Self.picW - 20, y: 5, size: 12, align: .right, color: Self.bbcMuted)
+            p.text(isHiRes ? "2027 HI-RES DIORAMA EDITION · F12 FOR BBC MICRO" : "AUTHENTIC 1984 BBC MICRO MODE 2 · F12 FOR HI-RES",
+                   x: Self.picW * 0.5, y: 5, size: 11, align: .center, color: Self.bbcCyan)
+            p.text("v1.0", x: Self.picW - 20, y: 5, size: 12, align: .right, color: Self.bbcYellow)
+        }
+
+        // Overlays & Floating Score Popups
+        if isHiRes && inGameCanvas {
+            let alpha = game.tickAlpha
+            let camX = Float(game.prevCamX) + Float(game.camX - game.prevCamX) * alpha
+            let camY = Float(game.prevCamY) + Float(game.camY - game.prevCamY) * alpha
+            for pop in vfx.popups {
+                let sxP = ((pop.wx - camX) / 80.0) * Self.picW
+                let syP = Self.botHudH + ((pop.wy - camY) / 256.0) * Self.pfH
+                let fade = max(0, min(1, pop.life / pop.maxLife))
+                p.text(pop.text, x: sxP, y: syP, size: 18, align: .center, color: RGBA(pop.col.x, pop.col.y, pop.col.z, fade))
+            }
         }
 
         switch game.mode {
@@ -377,7 +479,7 @@ final class GameScene {
             if showBriefing {
                 drawBriefingPanel(&p)
             } else {
-                drawTitleScreen(&p)
+                drawTitleScreen(&p, isHiRes: isHiRes)
             }
         case .highScores:
             drawHighScoresPanel(&p)
@@ -388,12 +490,14 @@ final class GameScene {
         case .paused:
             drawPausedOverlay(&p)
         case .islandClear:
-            p.rect(x: 262, y: 330, w: 500, h: 108, color: Self.panelBg)
-            p.text("ISLAND CLEARED!", x: Self.picW * 0.5, y: 394, size: 30, style: .display, align: .center, color: Self.bbcYellow)
+            p.rect(x: 242, y: 330, w: 540, h: 112, color: Self.panelBg)
+            p.border(x: 242, y: 330, w: 540, h: 112, t: 3, color: Self.bbcYellow)
+            p.text("ISLAND CLEARED!", x: Self.picW * 0.5, y: 394, size: 32, style: .display, align: .center, color: Self.bbcYellow)
             p.text("+1000 BONUS POINTS", x: Self.picW * 0.5, y: 350, size: 18, align: .center, color: Self.bbcGreen)
         case .stageClear:
-            p.rect(x: 262, y: 330, w: 500, h: 108, color: Self.panelBg)
-            p.text("WAVE CLEARED!", x: Self.picW * 0.5, y: 394, size: 30, style: .display, align: .center, color: Self.bbcCyan)
+            p.rect(x: 242, y: 330, w: 540, h: 112, color: Self.panelBg)
+            p.border(x: 242, y: 330, w: 540, h: 112, t: 3, color: Self.bbcCyan)
+            p.text("WAVE CLEARED!", x: Self.picW * 0.5, y: 394, size: 32, style: .display, align: .center, color: Self.bbcCyan)
             p.text("NEXT STAGE READY", x: Self.picW * 0.5, y: 350, size: 18, align: .center, color: Self.bbcYellow)
         case .gameOver:
             p.rect(x: 282, y: 304, w: 460, h: 160, color: Self.panelBg)
@@ -417,24 +521,220 @@ final class GameScene {
         frame.overlay = p.batch.items
     }
 
-    private func drawTitleScreen(_ p: inout PictureBatch) {
-        p.rect(x: 80, y: 548, w: 864, h: 138, color: Self.bbcBlue)
-        p.border(x: 80, y: 548, w: 864, h: 138, t: 4, color: Self.bbcYellow)
-        p.text("JCB DIGGER", x: Self.picW * 0.5, y: 598, size: 70, style: .display, align: .center, color: Self.bbcYellow)
-        p.text("ACORNSOFT  ·  BBC MICRO 1984  ·  PORT v0.1", x: Self.picW * 0.5, y: 562, size: 15, style: .mono, align: .center, color: Self.bbcWhite)
+    // MARK: - 2027 Hi-Res HDR Miniature Diorama World
 
-        let tileY: Float = 412
-        for c in 0..<12 {
-            let tileName = (c == 0 || c == 11) ? "tile_sea" : ((c == 4 || c == 8) ? "tile_undergrowth" : "tile_grass")
-            p.sprite(tileName, x: 160 + Float(c) * 64, y: tileY, w: 64, h: 32)
-            if c > 0 && c < 11 {
-                p.sprite(c == 6 ? "tile_scrub" : "tile_grass", x: 160 + Float(c) * 64, y: tileY - 32, w: 64, h: 32)
+    private func buildHiResWorld(into frame: FrameData, inGameCanvas: Bool) {
+        let alpha = game.tickAlpha
+        let camX = inGameCanvas ? (Float(game.prevCamX) + Float(game.camX - game.prevCamX) * alpha) : 0
+        let camY = inGameCanvas ? (Float(game.prevCamY) + Float(game.camY - game.prevCamY) * alpha) : 0
+
+        let scaleX: Float = Self.picW / 80.0   // 12.8 pt per world X byte
+        let scaleY: Float = Self.pfH / 256.0   // 2.734 pt per world Y scanline
+        let tileW: Float = 16.0 * scaleX       // 204.8 pt
+        let tileH: Float = 32.0 * scaleY       // 87.5 pt
+
+        frame.worldXform = SIMD4(0, 0, 1.0 / Self.picW, 1.0 / Self.pfH)
+        frame.ocean = OceanUniforms(
+            params: SIMD4(animTime, camX * scaleX, camY * scaleY, Float(game.stage)),
+            res: SIMD4(Self.picW, Self.pfH, 0, 0)
+        )
+        let shakeX = vfx.shakeMag > 0.1 ? (Float.random(in: -1...1) * vfx.shakeMag / Self.picW) : 0
+        let shakeY = vfx.shakeMag > 0.1 ? (Float.random(in: -1...1) * vfx.shakeMag / Self.pfH) : 0
+        frame.composite = CompositeUniforms(
+            flash: SIMD4(vfx.flashColor.x, vfx.flashColor.y, vfx.flashColor.z, vfx.flashAlpha),
+            shake: SIMD4(shakeX, shakeY, 1.18, 0.22)
+        )
+
+        var wb = SpriteBatch(atlas: renderer.atlas)
+        var ab = SpriteBatch(atlas: renderer.atlas)
+
+        guard inGameCanvas else {
+            // Animated diorama backdrop behind Hi-Res Title / Controls / Hi-Scores
+            frame.world = wb.items
+            frame.worldAdditive = ab.items
+            return
+        }
+
+        func cellAt(_ col: Int, _ row: Int) -> UInt8 {
+            if col < 0 || col >= JCBDiggerGame.mapWidth || row < 0 || row >= JCBDiggerGame.mapHeight { return 3 }
+            return game.mapCells[row * JCBDiggerGame.mapWidth + col]
+        }
+
+        func tileSpriteName(_ t: UInt8) -> String {
+            switch t {
+            case 1: return "hr_undergrowth"
+            case 2: return "hr_gravel"
+            case 4: return "hr_marsh"
+            case 5: return "hr_scrub"
+            default: return "hr_grass"
             }
         }
-        let bob = sinf(animTime * 4.0) * 3.0
-        p.sprite("jcb_full", x: 350, y: 452 + bob, w: 192, h: 108)
-        p.sprite("hole_deep", x: 560, y: 404, w: 68, h: 42)
-        p.sprite("meanie_left", x: 690, y: 444 - bob, w: 64, h: 64)
+
+        let firstCol = max(0, Int(floor(camX / 16.0)) - 1)
+        let lastCol = min(JCBDiggerGame.mapWidth - 1, Int(ceil((camX + 80.0) / 16.0)) + 1)
+        let firstRow = max(0, Int(floor((1024.0 - (camY + 256.0)) / 32.0)) - 1)
+        let lastRow = min(JCBDiggerGame.mapHeight - 1, Int(ceil((1024.0 - camY) / 32.0)) + 1)
+
+        // 1. Sculpted terrain tiles with rounded sandy beach corners over the animated ocean
+        for row in firstRow...lastRow {
+            let cellBotWorldY = Float(JCBDiggerGame.worldHeight - (row + 1) * 32)
+            let cy = (cellBotWorldY - camY) * scaleY + tileH * 0.5
+            for col in firstCol...lastCol {
+                let tile = cellAt(col, row)
+                if tile == 3 { continue } // Let animated sunlit Metal ocean shine straight through!
+                let cx = (Float(col * 16) - camX) * scaleX + tileW * 0.5
+
+                let nSea = cellAt(col, row - 1) == 3
+                let sSea = cellAt(col, row + 1) == 3
+                let wSea = cellAt(col - 1, row) == 3
+                let eSea = cellAt(col + 1, row) == 3
+
+                // Draw tile base — use rounded sandy corner sprite on outer peninsulas so ocean curves smoothly
+                if nSea && wSea {
+                    wb.sprite("hr_corner_0", x: cx, y: cy, w: tileW + 1, h: tileH + 1)
+                } else if nSea && eSea {
+                    wb.sprite("hr_corner_1", x: cx, y: cy, w: tileW + 1, h: tileH + 1)
+                } else if sSea && wSea {
+                    wb.sprite("hr_corner_2", x: cx, y: cy, w: tileW + 1, h: tileH + 1)
+                } else if sSea && eSea {
+                    wb.sprite("hr_corner_3", x: cx, y: cy, w: tileW + 1, h: tileH + 1)
+                } else {
+                    wb.sprite(tileSpriteName(tile), x: cx, y: cy, w: tileW + 1, h: tileH + 1)
+                    // Straight sandy beach & foam edges where land meets sea
+                    if nSea { wb.sprite("hr_edge_0", x: cx, y: cy, w: tileW + 1, h: tileH + 1) }
+                    if sSea { wb.sprite("hr_edge_1", x: cx, y: cy, w: tileW + 1, h: tileH + 1) }
+                    if wSea { wb.sprite("hr_edge_2", x: cx, y: cy, w: tileW + 1, h: tileH + 1) }
+                    if eSea { wb.sprite("hr_edge_3", x: cx, y: cy, w: tileW + 1, h: tileH + 1) }
+                }
+
+                // Live progressive clearing wipe preview on active cell
+                let cellIdx = row * JCBDiggerGame.mapWidth + col
+                if cellIdx == game.clearTargetCell && game.clearProgress > 0 && (tile == 1 || tile == 2 || tile == 5) {
+                    let frac = min(1.0, Float(game.clearProgress) / Float(max(1, game.clearProgressNeeded)))
+                    let left = cx - tileW * 0.5
+                    let bot = cy - tileH * 0.5
+                    switch game.player.facing {
+                    case .right:
+                        wb.sprite("hr_grass", x: left + tileW * frac * 0.5, y: cy, w: tileW * frac, h: tileH)
+                    case .left:
+                        wb.sprite("hr_grass", x: left + tileW * (1.0 - frac * 0.5), y: cy, w: tileW * frac, h: tileH)
+                    case .down:
+                        wb.sprite("hr_grass", x: cx, y: bot + tileH * (1.0 - frac * 0.5), w: tileW, h: tileH * frac)
+                    case .up:
+                        wb.sprite("hr_grass", x: cx, y: bot + tileH * frac * 0.5, w: tileW, h: tileH * frac)
+                    }
+                }
+            }
+        }
+
+        // 2. 3-stage sculpted earthen pits + escape countdown ring around trapped Meanies
+        for holeOpt in game.holes {
+            guard let hole = holeOpt else { continue }
+            let hx = (Float(hole.x + 4) - camX) * scaleX
+            let hy = (Float(hole.y - 8) - camY) * scaleY
+            wb.sprite("hr_hole_\(min(2, max(0, hole.depth)))", x: hx, y: hy, w: 96, h: 72)
+            if hole.trappedMeanieSlot != nil && hole.escapeTimer > 0 {
+                let frac = Float(hole.escapeTimer) / Float(max(1, game.trapEscapeTicks))
+                let pulse = 1.0 + 0.06 * sinf(animTime * (frac < 0.35 ? 16.0 : 6.0))
+                let ringCol = frac < 0.35 ? color(1.0, 0.25, 0.15, 0.85, intensity: 1.35) : color(0.25, 0.96, 1.0, 0.65, intensity: 1.15)
+                ab.sprite("vfx_ring", x: hx, y: hy, w: 96 * pulse, h: 68 * pulse, color: ringCol)
+            }
+        }
+
+        // 3. Soft contact shadows + 3D glossy stage-tinted Meanies
+        let mTint = Self.stageMeanieColors[min(Self.stageMeanieColors.count - 1, max(0, game.stage))]
+        for m in game.meanies where m.status != .dead {
+            let prev = game.prevMeaniePos[m.slot] ?? (m.x, m.y)
+            let mxW = Float(prev.0) + Float(m.x - prev.0) * alpha
+            let myW = Float(prev.1) + Float(m.y - prev.1) * alpha
+            let bob = (m.status == .roaming) ? (sinf(animTime * 9.0 + Float(m.slot)) * 4.0) : 0
+            let mx = (mxW + 4.0 - camX) * scaleX
+            let my = (myW - 8.0 - camY) * scaleY + bob
+
+            if case .roaming = m.status {
+                wb.sprite("hr_shadow", x: mx, y: my - 22 - bob, w: 54, h: 20)
+            }
+            wb.sprite("hr_meanie_body", x: mx, y: my, w: 56, h: 56, color: mTint)
+            wb.sprite("hr_meanie_eyes_\(m.facing.rawValue)", x: mx, y: my, w: 56, h: 56)
+        }
+
+        // 4. Hero 3D JCB 3CX + contact shadow + subtle amber roof beacon glow
+        let pxW = Float(game.prevPlayerX) + Float(game.player.x - game.prevPlayerX) * alpha
+        let pyW = Float(game.prevPlayerY) + Float(game.player.y - game.prevPlayerY) * alpha
+        let isMoving = (game.player.x != game.prevPlayerX || game.player.y != game.prevPlayerY)
+        let chug = isMoving ? (sinf(animTime * 28.0) * 1.8) : 0
+        let jx = (pxW + 5.5 - camX) * scaleX
+        let jy = (pyW - 11.0 - camY) * scaleY + chug
+        let jKey = "hr_jcb_\(game.player.facing.rawValue)_\(game.player.frontShovelLowered ? 1 : 0)_\(game.player.rearBackhoeLowered ? 1 : 0)"
+
+        wb.sprite("hr_shadow", x: jx, y: jy - 28 - chug, w: 126, h: 38)
+        wb.sprite(jKey, x: jx, y: jy, w: 148, h: 126)
+
+        // Subtle warm rotating amber beacon flash on cab roof
+        let beaconPulse = powf(max(0, sinf(animTime * 7.0)), 4.0)
+        if beaconPulse > 0.05 {
+            let bOffX: Float = (game.player.facing == .left) ? 5 : ((game.player.facing == .right) ? -5 : 0)
+            ab.sprite("vfx_dot", x: jx + bOffX, y: jy + 32, w: 40, h: 40,
+                      color: color(1.0, 0.65, 0.12, 0.45 * beaconPulse, intensity: 1.45))
+        }
+
+        // 5. Particles (clods, exhaust puffs, water splashes, golden sparkles)
+        for pt in vfx.particles {
+            let px = (pt.x - camX) * scaleX
+            let py = (pt.y - camY) * scaleY
+            let fade = max(0, min(1, pt.life / pt.maxLife))
+            let c = RGBA(pt.col.x, pt.col.y, pt.col.z, pt.col.w * fade)
+            if pt.additive {
+                ab.sprite(pt.sprite, x: px, y: py, w: pt.size, h: pt.size, rotation: pt.rotation, color: c)
+            } else {
+                wb.sprite(pt.sprite, x: px, y: py, w: pt.size, h: pt.size, rotation: pt.rotation, color: c)
+            }
+        }
+
+        frame.world = wb.items
+        frame.worldAdditive = ab.items
+    }
+
+    // MARK: - Title & Overlay Screens
+
+    private func drawTitleScreen(_ p: inout PictureBatch, isHiRes: Bool) {
+        if isHiRes {
+            // Sunlit miniature island diorama framing over live animated ocean
+            p.rect(x: 92, y: 544, w: 840, h: 138, color: color(0.03, 0.14, 0.30, 0.86))
+            p.border(x: 92, y: 544, w: 840, h: 138, t: 4, color: Self.bbcYellow)
+            p.text("JCB DIGGER", x: Self.picW * 0.5, y: 598, size: 70, style: .display, align: .center, color: Self.bbcYellow)
+            p.text("2027 HI-RES EDITION  ·  ACORNSOFT 1984", x: Self.picW * 0.5, y: 560, size: 15, style: .mono, align: .center, color: Self.bbcWhite)
+
+            // Lush miniature grassy island stage
+            p.rect(x: 112, y: 368, w: 800, h: 14, color: color(0.92, 0.82, 0.52))
+            p.rect(x: 118, y: 382, w: 788, h: 52, color: color(0.18, 0.64, 0.20))
+            p.border(x: 112, y: 368, w: 800, h: 66, t: 2, color: color(0.92, 0.98, 1.0, 0.65))
+
+            let bob = sinf(animTime * 4.0) * 3.0
+            p.sprite("hr_shadow", x: 344, y: 404, w: 170, h: 36)
+            p.sprite("hr_jcb_3_0_1", x: 344, y: 446 + bob, w: 204, h: 174)
+            p.sprite("hr_hole_2", x: 566, y: 404, w: 118, h: 74)
+            p.sprite("hr_meanie_body", x: 696, y: 438 - bob, w: 86, h: 86, color: color(1.0, 0.22, 0.92))
+            p.sprite("hr_meanie_eyes_1", x: 696, y: 438 - bob, w: 86, h: 86)
+        } else {
+            p.rect(x: 80, y: 548, w: 864, h: 138, color: Self.bbcBlue)
+            p.border(x: 80, y: 548, w: 864, h: 138, t: 4, color: Self.bbcYellow)
+            p.text("JCB DIGGER", x: Self.picW * 0.5, y: 598, size: 70, style: .display, align: .center, color: Self.bbcYellow)
+            p.text("ACORNSOFT  ·  BBC MICRO 1984  ·  v1.0", x: Self.picW * 0.5, y: 562, size: 15, style: .mono, align: .center, color: Self.bbcWhite)
+
+            let tileY: Float = 412
+            for c in 0..<12 {
+                let tileName = (c == 0 || c == 11) ? "tile_sea" : ((c == 4 || c == 8) ? "tile_undergrowth" : "tile_grass")
+                p.sprite(tileName, x: 160 + Float(c) * 64, y: tileY, w: 64, h: 32)
+                if c > 0 && c < 11 {
+                    p.sprite(c == 6 ? "tile_scrub" : "tile_grass", x: 160 + Float(c) * 64, y: tileY - 32, w: 64, h: 32)
+                }
+            }
+            let bob = sinf(animTime * 4.0) * 3.0
+            p.sprite("jcb_full", x: 350, y: 452 + bob, w: 192, h: 108)
+            p.sprite("hole_deep", x: 560, y: 404, w: 68, h: 42)
+            p.sprite("meanie_left", x: 690, y: 444 - bob, w: 64, h: 64)
+        }
 
         // 3-column at-a-glance objective legend
         let cols: [(Float, String, String, String, RGBA)] = [
@@ -443,7 +743,7 @@ final class GameScene {
             (820, "3. SCOOP TO SEA", "HOLD SHIFT INTO MEANIE", "DUMP IN WATER", Self.bbcYellow),
         ]
         for (cx, heading, action, reward, col) in cols {
-            p.rect(x: cx - 140, y: 234, w: 280, h: 104, color: color(0.02, 0.05, 0.12, 0.92))
+            p.rect(x: cx - 140, y: 234, w: 280, h: 104, color: color(0.02, 0.06, 0.14, 0.90))
             p.border(x: cx - 140, y: 234, w: 280, h: 104, t: 2, color: col)
             p.text(heading, x: cx, y: 306, size: 13, style: .mono, align: .center, color: col)
             p.text(action, x: cx, y: 278, size: 11, style: .mono, align: .center, color: Self.bbcWhite)
@@ -454,8 +754,8 @@ final class GameScene {
         if blink {
             p.text("PRESS SPACE OR F1 TO START", x: Self.picW * 0.5, y: 162, size: 22, style: .mono, align: .center, color: Self.bbcYellow)
         }
-        p.text("F5 HI-SCORES   ·   F6 CONTROLS   ·   F7 BRIEFING", x: Self.picW * 0.5, y: 108, size: 14, style: .mono, align: .center, color: Self.bbcMuted)
-        p.text("ORIGINAL BY JONATHAN GRIFFITHS (1984)", x: Self.picW * 0.5, y: 66, size: 13, style: .mono, align: .center, color: Self.bbcWhite)
+        p.text("F5 HI-SCORES  ·  F6 CONTROLS  ·  F7 BRIEFING  ·  F12 HI-RES/BBC", x: Self.picW * 0.5, y: 108, size: 13, style: .mono, align: .center, color: Self.bbcWhite)
+        p.text("ORIGINAL BY JONATHAN GRIFFITHS (1984)", x: Self.picW * 0.5, y: 66, size: 13, style: .mono, align: .center, color: Self.bbcMuted)
     }
 
     private func drawHighScoresPanel(_ p: inout PictureBatch) {
@@ -496,7 +796,7 @@ final class GameScene {
             ("FRONT SHOVEL (CLEAR / FILL / SCOOP)", "HOLD SHIFT  OR  E"),
             ("REAR BACKHOE (DIG / DEEPEN PIT)", "TAP SPACE (x3 FOR DEEP PIT)"),
             ("PAUSE / RESUME", "P  ·  DELETE  ·  F2"),
-            ("SOUND ON / OFF", "Q  ·  F3"),
+            ("SOUND / MUSIC / HI-RES", "F3  ·  F4  ·  F12 (OR G)"),
             ("CONTROLLER MOVE", "D-PAD OR LEFT STICK"),
             ("CONTROLLER SHOVEL / BACKHOE", "A / X  ·  B / R1 / R2"),
         ]
@@ -518,14 +818,14 @@ final class GameScene {
 
         let lines: [(String, RGBA)] = [
             ("Clear all overgrowth across two islands while dodging Meanies.", Self.bbcWhite),
-            ("TERRAIN SCORING (FRONT SHOVEL LOWERED):", Self.bbcCyan),
+            ("TERRAIN SCORING (HOLD SHIFT + DRIVE):", Self.bbcCyan),
             ("  ·  Undergrowth            20 pts", Self.bbcGreen),
             ("  ·  Gravel / Stones        30 pts", Self.bbcGreen),
             ("  ·  Scrub / Thistles       40 pts", Self.bbcGreen),
             ("  ·  Entire Island Clear  1000 pts", Self.bbcYellow),
             ("ELIMINATING MEANIES:", Self.bbcCyan),
-            ("  ·  Dig a 3-stage deep pit behind you with the backhoe (SPACE).", Self.bbcWhite),
-            ("  ·  When a Meanie falls in, lower your shovel and bury it!", Self.bbcWhite),
+            ("  ·  Tap SPACE x3 to dig a deep pit with the rear backhoe.", Self.bbcWhite),
+            ("  ·  When a Meanie falls in, hold SHIFT to bury it!", Self.bbcWhite),
             ("  ·  Or scoop a roaming Meanie and dump it in the sea.", Self.bbcWhite),
             ("  ·  Bury/Drown: 100 / 150 / 200 / 250 / 300 pts by stage.", Self.bbcYellow),
             ("Extra JCB life awarded once at 1,500 points (3 starting lives).", Self.bbcMagenta),

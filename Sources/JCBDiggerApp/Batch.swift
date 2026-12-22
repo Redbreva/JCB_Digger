@@ -4,10 +4,12 @@ import simd
 
 typealias RGBA = SIMD4<Float>
 
-func color(_ r: Float, _ g: Float, _ b: Float, _ a: Float = 1) -> RGBA {
+func color(_ r: Float, _ g: Float, _ b: Float, _ a: Float = 1, intensity: Float = 1) -> RGBA {
     func lin(_ c: Float) -> Float { c <= 0.04045 ? c / 12.92 : powf((c + 0.055) / 1.055, 2.4) }
-    return RGBA(lin(r) * a, lin(g) * a, lin(b) * a, a)
+    return RGBA(lin(r) * intensity * a, lin(g) * intensity * a, lin(b) * intensity * a, a)
 }
+
+func glow(_ c: RGBA, _ k: Float = 1) -> RGBA { RGBA(c.x * k, c.y * k, c.z * k, 0) }
 
 enum TextAlign { case left, center, right }
 
@@ -24,7 +26,7 @@ struct SpriteBatch {
 
     init(atlas: Atlas) {
         self.atlas = atlas
-        items.reserveCapacity(2000)
+        items.reserveCapacity(4000)
     }
 
     mutating func sprite(_ name: String, x: Float, y: Float, w: Float, h: Float, rotation: Float = 0, color c: RGBA = RGBA(1, 1, 1, 1)) {
@@ -69,6 +71,21 @@ struct SpriteBatch {
             }
             pen += Float(g.advance) * scale + tracking
         }
+    }
+
+    mutating func glowText(_ s: String, x: Float, y: Float, size: Float, style: FontStyle = .display, align: TextAlign = .center,
+                           color c: RGBA, glowStrength: Float = 0.35, tracking: Float = 0) {
+        let w = textWidth(s, size: size, style: style, tracking: tracking)
+        var cx = x
+        switch align {
+        case .left: cx = x + w * 0.5
+        case .center: break
+        case .right: cx = x - w * 0.5
+        }
+        if glowStrength > 0 {
+            sprite("vfx_dot", x: cx, y: y + size * 0.34, w: w * 1.15 + size * 1.4, h: size * 1.9, color: glow(c, glowStrength * 0.25))
+        }
+        text(s, x: x, y: y, size: size, style: style, align: align, color: c, tracking: tracking)
     }
 }
 

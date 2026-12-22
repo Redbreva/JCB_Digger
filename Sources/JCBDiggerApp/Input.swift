@@ -75,6 +75,10 @@ final class InputManager {
             onFKey?(3)
             return
         }
+        if code == 5 { // G -> Live toggle Hi-Res / BBC Micro
+            onFKey?(12)
+            return
+        }
         if code == 36 || code == 76 { // Return / Enter
             onStartOrConfirm?()
             return
