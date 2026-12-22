@@ -165,13 +165,13 @@ final class Mode2Framebuffer {
             blitSprite(spriteID, x: sx * 2, y: 255 - sy)
         }
 
-        // 3. Draw meanies (sprites 20..23)
+        // 3. Draw meanies (sprites 20..23 = 4 directional views: 20=D, 21=L, 22=U, 23=R, with 2-scanline bob from c1bb8)
         for meanie in game.meanies where meanie.status != .dead {
             let sx = meanie.x - camX
             let sy = meanie.y - camY
-            let frameBit = (meanie.animTimer <= 2) ? 1 : 0
-            let spriteID = 20 + ((meanie.facing.rawValue & 1) * 2) + frameBit
-            blitSprite(spriteID, x: sx * 2, y: 255 - sy)
+            let bob = (meanie.status == .roaming && meanie.animTimer <= 2) ? 2 : 0
+            let spriteID = 20 + meanie.facing.rawValue
+            blitSprite(spriteID, x: sx * 2, y: 255 - (sy + bob))
         }
 
         // 4. Draw player JCB 3CX + front loader shovel + rear backhoe boom (c155e)

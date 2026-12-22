@@ -844,7 +844,7 @@ public final class JCBDiggerGame {
                 meanies[i].facing = (abs(ddx) >= abs(ddy)) ? prefHoriz : prefVert
             }
 
-            // Move 1 step along current direction
+            // Move 1 step along current direction; if blocked, try opposite then perpendiculars to avoid corner strobing
             let dir = meanies[i].facing
             let nx = meanies[i].x + dir.dx
             let ny = meanies[i].y + dir.dy
@@ -855,7 +855,23 @@ public final class JCBDiggerGame {
                 meanies[i].x = nx
                 meanies[i].y = ny
             } else {
-                meanies[i].facing = dir.opposite
+                let candidates: [Direction] = [
+                    dir.opposite,
+                    Direction(rawValue: (dir.rawValue + 1) & 3)!,
+                    Direction(rawValue: (dir.rawValue + 3) & 3)!,
+                ]
+                for cand in candidates {
+                    let cx = meanies[i].x + cand.dx
+                    let cy = meanies[i].y + cand.dy
+                    let cpx = cx + JCBTables.meanieProbeX[cand.rawValue]
+                    let cpy = cy - JCBTables.meanieProbeSubY[cand.rawValue]
+                    if meanieAllowed(tile: tileAt(worldX: cpx, worldY: cpy)) {
+                        meanies[i].facing = cand
+                        meanies[i].x = cx
+                        meanies[i].y = cy
+                        break
+                    }
+                }
             }
 
             // Animation toggle every 5 ticks (c1bb8)
@@ -980,19 +996,19 @@ public final class JCBDiggerGame {
         mode = .playing
     }
 
-    /// Exact port of sub_c1400 dead-zone camera tracking.
+    /// Smooth dead-zone camera tracking matching 6502 sub_c1631/sub_c1675 (1 byte X / 4 scanlines Y per step).
     public func updateCamera() {
         let sx = player.x - camX
         let sy = player.y - camY
         if sy >= 0xAA {
-            camY = min(Self.worldHeight - Self.screenScanlinesH, camY + 8)
+            camY = min(Self.worldHeight - Self.screenScanlinesH, camY + 4)
         } else if sy < 0x78 {
-            camY = max(0, camY - 8)
+            camY = max(0, camY - 4)
         }
         if sx < 0x19 {
-            camX = max(0, camX - 8)
+            camX = max(0, camX - 1)
         } else if sx >= 0x2D {
-            camX = min(Self.worldWidth - Self.screenBytesW, camX + 8)
+            camX = min(Self.worldWidth - Self.screenBytesW, camX + 1)
         }
     }
 
