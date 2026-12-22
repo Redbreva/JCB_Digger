@@ -7,11 +7,9 @@ import simd
 final class InputManager {
     private var heldKeyCodes = Set<UInt16>()
     private var shiftHeld = false
-    private var shovelEdgePending = false
-    private var backhoeEdgePending = false
     private var lastPreferredDir: Direction?
-    private var prevPadShovel = false
-    private var prevPadBackhoe = false
+    /// Prevents the Spacebar used to start the game from immediately firing a dig on frame 1.
+    private var ignoreBackhoeUntilReleased = false
 
     let controllerMonitor = BBCControllerMonitor(startDiscovery: true)
     let controllerSession: BBCControllerSession
@@ -22,6 +20,8 @@ final class InputManager {
     var onTextCharacter: ((Character) -> Void)?
     var onBackspace: (() -> Void)?
     var textEntryActive = false
+    /// Supplied by GameScene so Spacebar suppresses dig when starting from Title/GameOver.
+    var isGameplayActive: (() -> Bool)?
 
     init() {
         controllerSession = BBCControllerSession(
@@ -35,17 +35,12 @@ final class InputManager {
     func clearAll() {
         heldKeyCodes.removeAll()
         shiftHeld = false
-        shovelEdgePending = false
-        backhoeEdgePending = false
         lastPreferredDir = nil
+        ignoreBackhoeUntilReleased = false
     }
 
     func flagsChanged(_ flags: NSEvent.ModifierFlags) {
-        let nowShift = flags.contains(.shift)
-        if nowShift && !shiftHeld && !textEntryActive {
-            shovelEdgePending = true
-        }
-        shiftHeld = nowShift
+        shiftHeld = flags.contains(.shift)
     }
 
     func keyDown(_ code: UInt16, characters: String?) {
@@ -84,15 +79,13 @@ final class InputManager {
             onStartOrConfirm?()
             return
         }
-        if code == 49 { // Space -> start on title OR rear backhoe in gameplay
-            onStartOrConfirm?()
-            if !heldKeyCodes.contains(49) {
-                backhoeEdgePending = true
+        if code == 49 { // Space -> start on overlays OR rear backhoe held in gameplay
+            if isGameplayActive?() != true {
+                ignoreBackhoeUntilReleased = true
+                onStartOrConfirm?()
             }
-        }
-        // Alternate shovel key: E (14) or Option-free key
-        if code == 14 && !heldKeyCodes.contains(14) {
-            shovelEdgePending = true
+            heldKeyCodes.insert(code)
+            return
         }
 
         // Track last pressed movement direction for crisp 4-way feel
@@ -106,6 +99,9 @@ final class InputManager {
 
     func keyUp(_ code: UInt16) {
         heldKeyCodes.remove(code)
+        if code == 49 {
+            ignoreBackhoeUntilReleased = false
+        }
     }
 
     private func stickCardinalDirection(lx: Float, ly: Float) -> Direction? {
@@ -124,10 +120,8 @@ final class InputManager {
         var up = heldKeyCodes.contains(126) || heldKeyCodes.contains(13) || heldKeyCodes.contains(41)
         var down = heldKeyCodes.contains(125) || heldKeyCodes.contains(1) || heldKeyCodes.contains(44)
 
-        var shovel = shovelEdgePending
-        var backhoe = backhoeEdgePending
-        shovelEdgePending = false
-        backhoeEdgePending = false
+        var shovelHeld = shiftHeld || heldKeyCodes.contains(14) // SHIFT or E
+        var backhoeHeld = heldKeyCodes.contains(49) && !ignoreBackhoeUntilReleased // SPACE
 
         if controllerSession.isJoystickActive, let pad = controllerMonitor.extendedGamepad {
             if pad.dpad.left.isPressed { left = true }
@@ -142,15 +136,12 @@ final class InputManager {
                 case .down: down = true
                 }
             }
-            let padShovel = pad.buttonA.isPressed || pad.buttonX.isPressed
-            let padBackhoe = pad.buttonB.isPressed || pad.rightShoulder.isPressed || pad.rightTrigger.value > 0.45
-            if padShovel && !prevPadShovel { shovel = true }
-            if padBackhoe && !prevPadBackhoe { backhoe = true }
-            prevPadShovel = padShovel
-            prevPadBackhoe = padBackhoe
-        } else {
-            prevPadShovel = false
-            prevPadBackhoe = false
+            if pad.buttonA.isPressed || pad.buttonX.isPressed {
+                shovelHeld = true
+            }
+            if pad.buttonB.isPressed || pad.rightShoulder.isPressed || pad.rightTrigger.value > 0.45 {
+                backhoeHeld = true
+            }
         }
 
         return InputState(
@@ -158,8 +149,8 @@ final class InputManager {
             right: right,
             up: up,
             down: down,
-            shovelPressed: shovel,
-            backhoePressed: backhoe,
+            shovelHeld: shovelHeld,
+            backhoeHeld: backhoeHeld,
             preferredDirection: lastPreferredDir
         )
     }

@@ -89,6 +89,10 @@ final class GameScene {
             guard let self, self.game.mode == .highScoreEntry, !self.entryName.isEmpty else { return }
             self.entryName.removeLast()
         }
+        input.isGameplayActive = { [weak self] in
+            guard let self else { return false }
+            return self.game.mode == .playing || self.game.mode == .dying || self.game.mode == .islandClear || self.game.mode == .stageClear
+        }
     }
 
     func pauseIfPlaying() {
@@ -332,19 +336,36 @@ final class GameScene {
         p.text(highStr, x: Self.picW * 0.5, y: Self.picH - 31, size: 22, align: .center, color: Self.bbcCyan)
         p.text(stageStr, x: Self.picW - 24, y: Self.picH - 31, size: 20, align: .right, color: Self.bbcGreen)
 
-        // Bottom HUD: spare lives (left), progress (centre), shovel/backhoe state (right)
+        // Bottom HUD: spare lives (left), progress (mid-left), dynamic contextual hint (right)
         if inGameCanvas {
             let shownLives = min(5, max(0, game.spareLives))
-            p.text("LIVES", x: 20, y: 5, size: 13, align: .left, color: Self.bbcWhite)
+            p.text("LIVES", x: 16, y: 5, size: 12, align: .left, color: Self.bbcWhite)
             for i in 0..<shownLives {
-                p.sprite("jcb_right", x: 86 + Float(i) * 32, y: 11, w: 26, h: 15)
+                p.sprite("jcb_right", x: 74 + Float(i) * 28, y: 11, w: 24, h: 14)
             }
-            p.text("CLEAR \(game.clearableRemaining)   MEANIES \(game.meaniesRemaining)",
-                   x: Self.picW * 0.5, y: 5, size: 13, align: .center, color: Self.bbcYellow)
-            let shovelText = game.player.frontShovelLowered ? "SHOVEL DOWN" : "SHOVEL UP"
-            let hoeText = game.player.rearBackhoeLowered ? "HOE DOWN" : "HOE UP"
-            p.text("\(shovelText) · \(hoeText)", x: Self.picW - 20, y: 5, size: 12, align: .right,
-                   color: (game.player.frontShovelLowered || game.player.rearBackhoeLowered) ? Self.bbcCyan : Self.bbcMuted)
+            p.text("CLEAR \(game.clearableRemaining) · MEANIES \(game.meaniesRemaining)",
+                   x: 410, y: 5, size: 12, align: .center, color: Self.bbcYellow)
+
+            let hintText: String
+            let hintColor: RGBA
+            if game.player.carriedMeanieSlot != nil {
+                hintText = "MEANIE SCOOPED! DRIVE TO SEA!"
+                hintColor = Self.bbcYellow
+            } else if game.hasTrappedMeanie {
+                hintText = "MEANIE TRAPPED! HOLD SHIFT TO BURY!"
+                hintColor = Self.bbcCyan
+            } else if game.player.rearBackhoeLowered {
+                let d = game.activeDigDepth ?? 1
+                hintText = "DIGGING PIT (DEPTH \(d)/3)"
+                hintColor = Self.bbcYellow
+            } else if game.player.frontShovelLowered {
+                hintText = "SHOVEL DOWN · CLEAR / FILL / SCOOP"
+                hintColor = Self.bbcCyan
+            } else {
+                hintText = "HOLD SHIFT: SHOVEL · TAP SPACE x3: PIT"
+                hintColor = Self.bbcWhite
+            }
+            p.text(hintText, x: Self.picW - 16, y: 5, size: 11, align: .right, color: hintColor)
         } else {
             p.text("ACORNSOFT · 1984", x: 20, y: 5, size: 12, align: .left, color: Self.bbcMuted)
             p.text("AUTHENTIC BBC MICRO MODE 2 PORT", x: Self.picW * 0.5, y: 5, size: 12, align: .center, color: Self.bbcCyan)
@@ -397,12 +418,12 @@ final class GameScene {
     }
 
     private func drawTitleScreen(_ p: inout PictureBatch) {
-        p.rect(x: 80, y: 530, w: 864, h: 150, color: Self.bbcBlue)
-        p.border(x: 80, y: 530, w: 864, h: 150, t: 4, color: Self.bbcYellow)
-        p.text("JCB DIGGER", x: Self.picW * 0.5, y: 586, size: 74, style: .display, align: .center, color: Self.bbcYellow)
-        p.text("ACORNSOFT  ·  BBC MICRO 1984  ·  PORT v0.1", x: Self.picW * 0.5, y: 548, size: 16, style: .mono, align: .center, color: Self.bbcWhite)
+        p.rect(x: 80, y: 548, w: 864, h: 138, color: Self.bbcBlue)
+        p.border(x: 80, y: 548, w: 864, h: 138, t: 4, color: Self.bbcYellow)
+        p.text("JCB DIGGER", x: Self.picW * 0.5, y: 598, size: 70, style: .display, align: .center, color: Self.bbcYellow)
+        p.text("ACORNSOFT  ·  BBC MICRO 1984  ·  PORT v0.1", x: Self.picW * 0.5, y: 562, size: 15, style: .mono, align: .center, color: Self.bbcWhite)
 
-        let tileY: Float = 382
+        let tileY: Float = 412
         for c in 0..<12 {
             let tileName = (c == 0 || c == 11) ? "tile_sea" : ((c == 4 || c == 8) ? "tile_undergrowth" : "tile_grass")
             p.sprite(tileName, x: 160 + Float(c) * 64, y: tileY, w: 64, h: 32)
@@ -411,19 +432,30 @@ final class GameScene {
             }
         }
         let bob = sinf(animTime * 4.0) * 3.0
-        p.sprite("jcb_full", x: 350, y: 422 + bob, w: 192, h: 108)
-        p.sprite("hole_deep", x: 560, y: 374, w: 68, h: 42)
-        p.sprite("meanie_left", x: 690, y: 414 - bob, w: 64, h: 64)
+        p.sprite("jcb_full", x: 350, y: 452 + bob, w: 192, h: 108)
+        p.sprite("hole_deep", x: 560, y: 404, w: 68, h: 42)
+        p.sprite("meanie_left", x: 690, y: 444 - bob, w: 64, h: 64)
 
-        p.text("Clear undergrowth, gravel & scrub with the front shovel.", x: Self.picW * 0.5, y: 286, size: 16, style: .mono, align: .center, color: Self.bbcCyan)
-        p.text("Dig pits with the rear backhoe - trap and bury the Meanies!", x: Self.picW * 0.5, y: 256, size: 16, style: .mono, align: .center, color: Self.bbcGreen)
+        // 3-column at-a-glance objective legend
+        let cols: [(Float, String, String, String, RGBA)] = [
+            (204, "1. CLEAR OVERGROWTH", "HOLD SHIFT + DRIVE", "+20 / +30 / +40 PTS", Self.bbcGreen),
+            (512, "2. TRAP & BURY", "TAP SPACE x3, THEN SHIFT", "+100 TO +300 PTS", Self.bbcCyan),
+            (820, "3. SCOOP TO SEA", "HOLD SHIFT INTO MEANIE", "DUMP IN WATER", Self.bbcYellow),
+        ]
+        for (cx, heading, action, reward, col) in cols {
+            p.rect(x: cx - 140, y: 234, w: 280, h: 104, color: color(0.02, 0.05, 0.12, 0.92))
+            p.border(x: cx - 140, y: 234, w: 280, h: 104, t: 2, color: col)
+            p.text(heading, x: cx, y: 306, size: 13, style: .mono, align: .center, color: col)
+            p.text(action, x: cx, y: 278, size: 11, style: .mono, align: .center, color: Self.bbcWhite)
+            p.text(reward, x: cx, y: 250, size: 11, style: .mono, align: .center, color: Self.bbcYellow)
+        }
 
         let blink = sinf(animTime * 5.0) > -0.25
         if blink {
-            p.text("PRESS SPACE OR F1 TO START", x: Self.picW * 0.5, y: 178, size: 22, style: .mono, align: .center, color: Self.bbcYellow)
+            p.text("PRESS SPACE OR F1 TO START", x: Self.picW * 0.5, y: 162, size: 22, style: .mono, align: .center, color: Self.bbcYellow)
         }
-        p.text("F5 HI-SCORES   ·   F6 CONTROLS   ·   F7 BRIEFING", x: Self.picW * 0.5, y: 112, size: 14, style: .mono, align: .center, color: Self.bbcMuted)
-        p.text("ORIGINAL BY JONATHAN GRIFFITHS (1984)", x: Self.picW * 0.5, y: 64, size: 13, style: .mono, align: .center, color: Self.bbcWhite)
+        p.text("F5 HI-SCORES   ·   F6 CONTROLS   ·   F7 BRIEFING", x: Self.picW * 0.5, y: 108, size: 14, style: .mono, align: .center, color: Self.bbcMuted)
+        p.text("ORIGINAL BY JONATHAN GRIFFITHS (1984)", x: Self.picW * 0.5, y: 66, size: 13, style: .mono, align: .center, color: Self.bbcWhite)
     }
 
     private func drawHighScoresPanel(_ p: inout PictureBatch) {
@@ -461,8 +493,8 @@ final class GameScene {
         let rows: [(String, String)] = [
             ("MOVE LEFT / RIGHT", "Z / X  ·  ← / →  ·  A / D"),
             ("MOVE UP / DOWN", ": / /  ·  ↑ / ↓  ·  W / S"),
-            ("FRONT SHOVEL (CLEAR / FILL / SCOOP)", "SHIFT  OR  E"),
-            ("REAR BACKHOE (DIG / DEEPEN PIT)", "SPACE"),
+            ("FRONT SHOVEL (CLEAR / FILL / SCOOP)", "HOLD SHIFT  OR  E"),
+            ("REAR BACKHOE (DIG / DEEPEN PIT)", "TAP SPACE (x3 FOR DEEP PIT)"),
             ("PAUSE / RESUME", "P  ·  DELETE  ·  F2"),
             ("SOUND ON / OFF", "Q  ·  F3"),
             ("CONTROLLER MOVE", "D-PAD OR LEFT STICK"),

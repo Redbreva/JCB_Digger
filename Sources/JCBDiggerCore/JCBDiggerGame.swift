@@ -65,8 +65,8 @@ public struct InputState: Equatable, Sendable {
     public var right: Bool = false
     public var up: Bool = false
     public var down: Bool = false
-    public var shovelPressed: Bool = false   // Edge-triggered SHIFT / A / X (toggles front loader)
-    public var backhoePressed: Bool = false  // Edge-triggered SPACE / B / R1 (toggles rear backhoe)
+    public var shovelHeld: Bool = false      // Hold SHIFT / E / A / X (exact 6502 l01c5 press & release)
+    public var backhoeHeld: Bool = false     // Hold/tap SPACE / B / R1 / R2 (exact 6502 l01c6 press & release)
     public var preferredDirection: Direction?
 
     public init(
@@ -74,16 +74,16 @@ public struct InputState: Equatable, Sendable {
         right: Bool = false,
         up: Bool = false,
         down: Bool = false,
-        shovelPressed: Bool = false,
-        backhoePressed: Bool = false,
+        shovelHeld: Bool = false,
+        backhoeHeld: Bool = false,
         preferredDirection: Direction? = nil
     ) {
         self.left = left
         self.right = right
         self.up = up
         self.down = down
-        self.shovelPressed = shovelPressed
-        self.backhoePressed = backhoePressed
+        self.shovelHeld = shovelHeld
+        self.backhoeHeld = backhoeHeld
         self.preferredDirection = preferredDirection
     }
 
@@ -272,8 +272,11 @@ public final class JCBDiggerGame {
 
     private var lfsr: (UInt8, UInt8, UInt8) = (0x5A, 0x3C, 0xA7)
     private var tickAccumulator: Double = 0
-    private var clearProgress: Int = 0
-    private var clearTargetCell: Int = -1
+    public private(set) var clearProgress: Int = 0
+    public private(set) var clearTargetCell: Int = -1
+    public private(set) var clearProgressNeeded: Int = 8
+    private var prevShovelHeld: Bool = false
+    private var prevBackhoeHeld: Bool = false
     private var islandBonusStepsLeft: Int = 0
     private var stageClearDelay: Int = 0
     private var engineActive: Bool = false
@@ -287,6 +290,19 @@ public final class JCBDiggerGame {
 
     public var meaniesRemaining: Int {
         meanies.filter { $0.status != .dead }.count
+    }
+
+    public var hasTrappedMeanie: Bool {
+        meanies.contains { if case .trapped = $0.status { return true }; return false }
+    }
+
+    /// 1-based depth (1..3) of the hole currently behind the JCB's rear backhoe, if any.
+    public var activeDigDepth: Int? {
+        let dir = player.facing.rawValue
+        let dx = player.x + JCBTables.digOffsetX[dir]
+        let dy = player.y + JCBTables.digOffsetY[dir]
+        guard let hi = findHoleNear(x: dx, y: dy), let h = holes[hi] else { return nil }
+        return h.depth + 1
     }
 
     public var activeLogical15PhysicalColour: UInt8 {
@@ -323,6 +339,8 @@ public final class JCBDiggerGame {
         spawnWave(resetAllMeanies: true)
         mode = .playing
         tickAccumulator = 0
+        prevShovelHeld = false
+        prevBackhoeHeld = false
         pendingSounds.removeAll()
         pendingHaptics.removeAll()
         engineActive = false
@@ -452,6 +470,8 @@ public final class JCBDiggerGame {
         holes = Array(repeating: nil, count: Self.maxHoles)
         clearProgress = 0
         clearTargetCell = -1
+        prevShovelHeld = false
+        prevBackhoeHeld = false
         trapEscapeTicks = (((round ^ 0x0F) & 0x0F) << 2) + 0x50
         dyingState = nil
         stageClearDelay = 0x0F
@@ -515,10 +535,25 @@ public final class JCBDiggerGame {
             return
         }
 
-        // Handle edge-triggered toggles immediately so quick taps are never dropped between fixed ticks
+        // Exact 6502 l01c5 / l01c6 press-and-release edge handling
         if mode == .playing {
-            if input.shovelPressed { toggleFrontShovel() }
-            if input.backhoePressed { toggleRearBackhoe() }
+            if input.shovelHeld != prevShovelHeld {
+                player.frontShovelLowered = input.shovelHeld
+                if !input.shovelHeld, let slot = player.carriedMeanieSlot {
+                    player.carriedMeanieSlot = nil
+                    if let idx = meanies.firstIndex(where: { $0.slot == slot }) {
+                        meanies[idx].status = .roaming
+                    }
+                }
+                prevShovelHeld = input.shovelHeld
+            }
+            if input.backhoeHeld != prevBackhoeHeld {
+                player.rearBackhoeLowered = input.backhoeHeld
+                if input.backhoeHeld {
+                    performBackhoeDig()
+                }
+                prevBackhoeHeld = input.backhoeHeld
+            }
         }
 
         tickAccumulator += min(dt, 0.1)
@@ -690,8 +725,7 @@ public final class JCBDiggerGame {
                     clearProgress = 0
                 }
                 clearProgress += 1
-                let needed = (dir & 1) == 0 ? 8 : 16
-                if clearProgress >= needed {
+                if clearProgress >= clearProgressNeeded {
                     mapCells[cellIdx] = 0
                     clearTargetCell = -1
                     clearProgress = 0
@@ -976,7 +1010,10 @@ public final class JCBDiggerGame {
         holes: [HoleState?]? = nil,
         camX: Int? = nil,
         camY: Int? = nil,
-        clearableRemaining: Int? = nil
+        clearableRemaining: Int? = nil,
+        mapCellOverrides: [Int: UInt8]? = nil,
+        clearTargetCell: Int? = nil,
+        clearProgress: Int? = nil
     ) {
         if let m = mode { self.mode = m }
         if let isl = islandIndex { loadIsland(isl) }
@@ -992,5 +1029,12 @@ public final class JCBDiggerGame {
         if let cx = camX { self.camX = cx }
         if let cy = camY { self.camY = cy }
         if let cr = clearableRemaining { self.clearableRemaining = cr }
+        if let overrides = mapCellOverrides {
+            for (idx, val) in overrides where idx >= 0 && idx < mapCells.count {
+                mapCells[idx] = val
+            }
+        }
+        if let tc = clearTargetCell { self.clearTargetCell = tc }
+        if let cp = clearProgress { self.clearProgress = cp }
     }
 }

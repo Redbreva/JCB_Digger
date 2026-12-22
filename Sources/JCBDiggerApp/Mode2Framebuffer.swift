@@ -127,6 +127,32 @@ final class Mode2Framebuffer {
                 blitTerrainSubtile(tile: tile, x: cellLeftPx + 16, y: cellTopPy, roundMaskID: (nSea && eSea) ? 31 : nil)
                 blitTerrainSubtile(tile: tile, x: cellLeftPx, y: cellTopPy + 16, roundMaskID: (sSea && wSea) ? 32 : nil)
                 blitTerrainSubtile(tile: tile, x: cellLeftPx + 16, y: cellTopPy + 16, roundMaskID: (sSea && eSea) ? 33 : nil)
+
+                // Live progressive clearing wipe so players immediately see the shovel shaving overgrowth into grass
+                let cellIdx = row * JCBDiggerGame.mapWidth + col
+                if cellIdx == game.clearTargetCell && game.clearProgress > 0 && (tile == 1 || tile == 2 || tile == 5) {
+                    let frac = min(1.0, Float(game.clearProgress) / Float(max(1, game.clearProgressNeeded)))
+                    let grass = paletteRGBA[Int(JCBDiggerAssets.sprites[24].pixels[0] & 15)]
+                    let (gr, gg, gb) = grass
+                    var wx0 = 0, wx1 = 32, wy0 = 0, wy1 = 32
+                    switch game.player.facing {
+                    case .right: wx1 = Int((Float(32) * frac).rounded())
+                    case .left: wx0 = 32 - Int((Float(32) * frac).rounded())
+                    case .down: wy1 = Int((Float(32) * frac).rounded())
+                    case .up: wy0 = 32 - Int((Float(32) * frac).rounded())
+                    }
+                    for ly in wy0..<wy1 {
+                        let dy = cellTopPy + ly
+                        if dy < 0 || dy >= Self.height { continue }
+                        let dstRow = dy * Self.width
+                        for lx in wx0..<wx1 {
+                            let dx = cellLeftPx + lx
+                            if dx < 0 || dx >= Self.width { continue }
+                            let o = (dstRow + dx) * 4
+                            pixels[o] = gr; pixels[o + 1] = gg; pixels[o + 2] = gb; pixels[o + 3] = 255
+                        }
+                    }
+                }
             }
         }
 

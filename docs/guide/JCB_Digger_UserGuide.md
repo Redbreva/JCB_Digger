@@ -21,21 +21,28 @@ This native macOS edition recreates both islands, all original artwork, stage co
 |---|---|
 | ![Digging and trapping a Meanie (Stage 2)](../02_digging.png) | ![Controls screen (F6)](../03_controls.png) |
 
-\pagebreak
-
 # How to Play
 
-Drive your JCB across each island clearing overgrown ground and outsmarting all **8 Meanies** while avoiding the surrounding sea and marsh ponds.
+## What You're Trying to Do
 
-- **Clearing Terrain:** Lower your **front shovel** (`SHIFT` or `E`, controller `Cross/A` or `Square/X`) and drive across overgrowth to turn it into open grass:
-  - **Undergrowth:** **20** points
-  - **Gravel / Stones:** **30** points
-  - **Scrub / Thistles:** **40** points
-  - **Full Island Clear:** **1,000** bonus points — Island 1 has **87** clearable patches and Island 2 has **106**. Clearing every patch swaps you onto the other island.
-- **Trapping & Burying Meanies:** Press `SPACE` (controller `Circle/B`, `R1/RB`, or `R2/RT`) to lower your **rear backhoe** and dig a pit behind your JCB (your digger pauses in place while the hoe is down). Dig on the same spot three times to create a **deep black pit**. When a Meanie wanders into it, lower your front shovel and fill the pit before it climbs back out!
-- **Scooping & Drowning:** With your front shovel lowered, you can also **scoop** a roaming Meanie straight into your bucket, drive to the sea edge, and tip it into the water. Raising the shovel releases a carried Meanie.
-- **Meanie Scoring:** Burying or drowning a Meanie earns escalating points as you advance through stages: **100**, **150**, **200**, **250**, and **300** points per Meanie.
-- **Lives & Stage Progression:** You begin each run with **3 lives** and earn a one-time **extra life at 1,500 points**. Eliminating all 8 Meanies clears the wave, shifts the island's stage colour, and unlocks new terrain types that Meanies can cross — so watch your flanks on later stages!
+You have **two goals** on each island while dodging the surrounding sea and marsh ponds:
+
+1. **Clear every patch of rough ground** (undergrowth, gravel, and scrub) back to flat green grass.
+2. **Eliminate all 8 Meanies** — either by trapping them in pits and burying them, or by scooping them up and tipping them into the sea.
+
+## Your First Minute: Step by Step
+
+1. **Drive with Arrow keys** (or `WASD` / `Z` `X` `:` `/`). Notice your JCB can drive safely on grass, undergrowth, gravel, and scrub, and stops automatically at the water's edge.
+2. **Hold `SHIFT`** (or `E`) to drop your **front shovel** and drive straight over rough patches. Watch each patch wipe away into flat grass for **+20** (undergrowth), **+30** (gravel), or **+40** (scrub).
+3. **Tap `SPACE` three times** in one spot to dig a **deep black pit** behind your JCB with the **rear backhoe**. Releasing `SPACE` lets you drive away immediately!
+4. When a Meanie wanders into your deep pit, **hold `SHIFT` and drive into the pit** to fill it back in and bury the Meanie (**+100** to **+300** points depending on stage).
+5. **Alternative trick:** Hold `SHIFT` and drive into a roaming Meanie to **scoop it into your bucket**, carry it to the sea edge, and tip it in! Releasing `SHIFT` drops it.
+
+## Scoring, Lives & Progression
+
+- **Full Island Clear:** **1,000** bonus points (Island 1 has **87** clearable patches; Island 2 has **106**). Clearing all patches swaps you to the other island.
+- **Meanie Bonus:** **100**, **150**, **200**, **250**, and **300** points per Meanie across Stages 1–5.
+- **Lives & Waves:** Start with **3 lives** and earn a one-time **extra life at 1,500 points**. Eliminating all 8 Meanies advances the stage, shifts the island's stage colour, and lets the next wave cross new terrain types.
 
 # The Screen & Function Keys
 
@@ -71,8 +78,8 @@ The keyboard always works. When a DualSense or Xbox controller is connected, pre
 | Start / Confirm | Space, Return, or F1 | Cross / A |
 | Move Left / Right | Z / X · Arrow Left / Right · A / D | D-pad or Left stick |
 | Move Up / Down | : / / · Arrow Up / Down · W / S | D-pad or Left stick |
-| Front Shovel (Clear / Fill / Scoop) | Shift or E | Cross / A or Square / X |
-| Rear Backhoe (Dig / Deepen Pit) | Space | Circle / B · R1 / RB · R2 / RT |
+| Front Shovel (Clear / Fill / Scoop) | Hold Shift or E | Hold Cross / A or Square / X |
+| Rear Backhoe (Dig / Deepen Pit) | Tap Space (3× for deep pit) | Tap Circle / B · R1 / RB · R2 / RT |
 | Pause / Resume | P · Delete · Esc · F2 | Options / Menu |
 | Back / Close Page | Esc or same F-key | Circle / B |
 | Sound · Full Screen | F3 / Q · F10 | — |

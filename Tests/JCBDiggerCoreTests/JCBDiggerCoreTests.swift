@@ -39,24 +39,56 @@ final class JCBDiggerCoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
         game.startNewGame()
         let startClear = game.clearableRemaining
-        // Place undergrowth (tile 1 = 20 pts) directly left of player probe
-        let px = game.player.x - 1 + JCBTables.playerProbeX[Direction.left.rawValue]
-        let py = game.player.y - JCBTables.playerProbeSubY[Direction.left.rawValue]
+        // Place player cleanly in open grass (col 5, row 27) and put undergrowth directly ahead to the left
+        let wx = 5 * 16 + 12
+        let wy = JCBDiggerGame.worldHeight - 27 * 32 - 8
+        let px = wx - 1 + JCBTables.playerProbeX[Direction.left.rawValue]
+        let py = wy - JCBTables.playerProbeSubY[Direction.left.rawValue]
         let cellIdx = game.cellIndexAt(worldX: px, worldY: py)!
         game._setStateForTesting(
-            player: PlayerState(x: game.player.x, y: game.player.y, facing: .left, frontShovelLowered: true),
-            meanies: []
+            player: PlayerState(x: wx, y: wy, facing: .left, frontShovelLowered: false),
+            meanies: [],
+            mapCellOverrides: [cellIdx: 1]
         )
-        // Mutate map by clearing one target tile using a copy:
-        var customScore = 0
-        for (tile, expected) in [(UInt8(1), 20), (UInt8(2), 30), (UInt8(5), 40)] {
-            XCTAssertEqual(JCBTables.terrainPoints[Int(tile)], expected)
-            customScore += expected
+        // Drive left holding SHIFT for clearProgressNeeded ticks -> clears tile to grass & awards 20 pts
+        let holdShiftLeft = InputState(left: true, shovelHeld: true)
+        for _ in 0..<(game.clearProgressNeeded + 2) {
+            game.update(dt: JCBDiggerGame.fixedTickDuration, input: holdShiftLeft)
         }
-        XCTAssertEqual(customScore, 90)
-        XCTAssertEqual(startClear, 87)
-        // Verify cell index valid
-        XCTAssertGreaterThanOrEqual(cellIdx, 0)
+        XCTAssertEqual(game.mapCells[cellIdx], 0)
+        XCTAssertEqual(game.clearableRemaining, startClear - 1)
+        XCTAssertEqual(game.score, 20)
+        XCTAssertEqual(JCBTables.terrainPoints[2], 30)
+        XCTAssertEqual(JCBTables.terrainPoints[5], 40)
+    }
+
+    func testBackhoeHoldAndReleaseDigsThreeStagesAndUnlocksDriving() {
+        let (game, url) = makeGame()
+        defer { try? FileManager.default.removeItem(at: url) }
+        game.startNewGame()
+        let wx = 4 * 16 + 4
+        let wy = JCBDiggerGame.worldHeight - 27 * 32 - 8
+        game._setStateForTesting(
+            player: PlayerState(x: wx, y: wy, facing: .right, frontShovelLowered: false, rearBackhoeLowered: false),
+            meanies: [],
+            holes: []
+        )
+        // Three crisp press-and-release taps dig depth 0 -> 1 -> 2
+        for expectedDepth in 0...2 {
+            game.update(dt: JCBDiggerGame.fixedTickDuration, input: InputState(backhoeHeld: true))
+            XCTAssertTrue(game.player.rearBackhoeLowered)
+            XCTAssertEqual(game.holes[0]?.depth, expectedDepth)
+            // While held, driving is locked
+            let xBefore = game.player.x
+            game.update(dt: JCBDiggerGame.fixedTickDuration, input: InputState(right: true, backhoeHeld: true))
+            XCTAssertEqual(game.player.x, xBefore)
+            // Releasing SPACE unlocks driving immediately
+            game.update(dt: JCBDiggerGame.fixedTickDuration, input: InputState(right: true, backhoeHeld: false))
+            XCTAssertFalse(game.player.rearBackhoeLowered)
+            XCTAssertGreaterThan(game.player.x, xBefore)
+            // Reset position to keep digging the same pit
+            game._setStateForTesting(player: PlayerState(x: wx, y: wy, facing: .right))
+        }
     }
 
     func testBackhoeDigsThreeStageHoleAndShovelFillsIt() {
