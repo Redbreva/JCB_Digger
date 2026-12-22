@@ -15,16 +15,25 @@ struct AtlasRect {
 enum FontStyle: CaseIterable {
     case mono
     case display
+    case ui       // Hi-Res title and map
+    case uiHeavy
 
     var pixelSize: Int {
         switch self {
         case .mono: return 34
         case .display: return 72
+        case .ui, .uiHeavy: return 48
         }
     }
 
     var ctFont: CTFont {
-        CTFontCreateWithName("Menlo-Bold" as CFString, CGFloat(pixelSize), nil)
+        let name: String
+        switch self {
+        case .mono, .display: name = "Menlo-Bold"
+        case .ui: name = "AvenirNext-DemiBold"
+        case .uiHeavy: name = "AvenirNext-Heavy"
+        }
+        return CTFontCreateWithName(name as CFString, CGFloat(pixelSize), nil)
     }
 }
 
@@ -57,6 +66,7 @@ final class Atlas {
                 cursorY += rowH + 8
                 rowH = 0
             }
+            precondition(cursorY + h <= size, "Sprite atlas is full")
             let x0 = cursorX
             let y0 = cursorY
             for r in 0..<h {
@@ -83,44 +93,15 @@ final class Atlas {
         _ = packRGBA(name: "vfx_ring", w: 128, h: 128, data: HiResArtwork.renderRing())
         _ = packRGBA(name: "hr_shadow", w: 128, h: 64, data: HiResArtwork.renderShadow())
 
-        // 2027 Hi-Res Diorama Terrain & Shoreline Textures (256x112 aspect-matched 4-variant overlays)
-        let tw = HiResArtwork.terrainW
-        let th = HiResArtwork.terrainH
-        for v in 0..<4 {
-            _ = packRGBA(name: "hr_grass_\(v)", w: tw, h: th, data: HiResArtwork.renderGrassTile(variant: v))
-            _ = packRGBA(name: "hr_undergrowth_\(v)", w: tw, h: th, data: HiResArtwork.renderUndergrowthOverlay(variant: v))
-            _ = packRGBA(name: "hr_gravel_\(v)", w: tw, h: th, data: HiResArtwork.renderGravelOverlay(variant: v))
-            _ = packRGBA(name: "hr_marsh_\(v)", w: tw, h: th, data: HiResArtwork.renderMarshOverlay(variant: v))
-            _ = packRGBA(name: "hr_scrub_\(v)", w: tw, h: th, data: HiResArtwork.renderScrubOverlay(variant: v))
-        }
-        _ = packRGBA(name: "hr_gravel_fill", w: tw, h: th, data: HiResArtwork.renderGravelFill())
-        _ = packRGBA(name: "hr_marsh_fill", w: tw, h: th, data: HiResArtwork.renderMarshFill())
+        _ = packRGBA(name: "ui_disc", w: 128, h: 128, data: HiResArtwork.renderDisc())
 
-        // Rounded sandy-beach & ocean-foam coastline corners (0=NW, 1=NE, 2=SW, 3=SE) & straight rims
-        for i in 0..<4 {
-            _ = packRGBA(name: "hr_corner_\(i)", w: tw, h: th, data: HiResArtwork.renderShoreCorner(index: i))
-            _ = packRGBA(name: "hr_edge_\(i)", w: tw, h: th, data: HiResArtwork.renderShoreMaskAlpha(index: i))
-        }
-
-        // 3-stage earthen pits (128x128)
-        for d in 0..<3 {
-            _ = packRGBA(name: "hr_hole_\(d)", w: 128, h: 128, data: HiResArtwork.renderHole(depth: d))
-        }
-
-        // Hero 3D JCB 3CX (224x192, all 4 directions x shovel up/down x hoe up/down = 16 seamless poses!)
-        for dir in 0..<4 {
-            for sDown in 0...1 {
-                for hDown in 0...1 {
-                    let key = "hr_jcb_\(dir)_\(sDown)_\(hDown)"
-                    _ = packRGBA(name: key, w: 224, h: 192, data: HiResArtwork.renderJCBComposite(dir: dir, shovelDown: sDown == 1, hoeDown: hDown == 1))
-                }
+        // Pre-rendered 3D digger parts (4 directions) & royal blue Meanies
+        // with the bushes, thistles, stones, lily pads, reeds and dug pits
+        for (sheetName, table) in [("digger_sprites", HiResSprites.table), ("obstacles", HiResSprites.obstacles), ("pits", HiResSprites.pits)] {
+            let sheet = HiResSprites.loadSheet(sheetName)
+            for (key, s) in table.sorted(by: { $0.key < $1.key }) {
+                _ = packRGBA(name: key, w: s.w, h: s.h, data: HiResArtwork.cutSprite(sheet, s))
             }
-        }
-
-        // Glossy 3D Meanie body + 4 directional eyes/mouth overlays
-        _ = packRGBA(name: "hr_meanie_body", w: 128, h: 128, data: HiResArtwork.renderMeanieBody())
-        for f in 0..<4 {
-            _ = packRGBA(name: "hr_meanie_eyes_\(f)", w: 128, h: 128, data: HiResArtwork.renderMeanieEyes(facing: f))
         }
 
         // Authentic BBC MODE 2 small previews (for lives icons & BBC mode overlays)
@@ -197,7 +178,7 @@ final class Atlas {
             let descent = CTFontGetDescent(font)
             let pad: CGFloat = 4
             let chars: [Character] = (32...126).compactMap { UnicodeScalar($0).map(Character.init) }
-                + Array("·✕○←→↑↓⌃⌘")
+                + Array("·×✕○←→↑↓⌃⌘")
             for ch in chars {
                 let str = NSAttributedString(string: String(ch), attributes: [
                     .font: font,

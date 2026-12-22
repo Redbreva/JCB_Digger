@@ -28,7 +28,11 @@ let package = Package(
                 .product(name: "BBCIconMask", package: "BBCGameKit"),
                 .product(name: "BBCAppShell", package: "BBCGameKit"),
             ],
-            path: "Sources/JCBDiggerApp"
+            path: "Sources/JCBDiggerApp",
+            resources: [
+                .copy("Resources/HiRes"),
+                .copy("Resources/Icon"),
+            ]
         ),
         .testTarget(
             name: "JCBDiggerCoreTests",

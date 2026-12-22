@@ -34,6 +34,17 @@ final class JCBDiggerCoreTests: XCTestCase {
         }
     }
 
+    func testMeaniesStartScatteredOverTheIsland() {
+        let game = JCBDiggerGame()
+        for _ in 0..<20 {
+            game.startNewGame()
+            XCTAssertEqual(game.meanies.count, 8)
+            XCTAssertGreaterThanOrEqual(Set(game.meanies.map { "\($0.x),\($0.y)" }).count, 7)
+        }
+        // The BBC's generator (&0BC5) runs for 32,767 values before repeating
+        XCTAssertEqual(Set((0..<4000).map { _ in game.nextRandom() }).count, 256)
+    }
+
     func testTerrainClearingAndScoring() {
         let (game, url) = makeGame()
         defer { try? FileManager.default.removeItem(at: url) }
@@ -301,5 +312,78 @@ final class JCBDiggerCoreTests: XCTestCase {
         game.performBackhoeDig()
         let events = game.consumeVisualEvents()
         XCTAssertTrue(events.contains { if case .dugHole = $0 { return true }; return false })
+    }
+
+    /// Drives a loaded bucket at the sea along every open stretch of both coasts, in all four directions.
+    func testCarriedMeanieDrownsAlongEveryCoast() {
+        let (game, url) = makeGame()
+        defer { try? FileManager.default.removeItem(at: url) }
+        for island in 0..<2 {
+            game.startNewGame()
+            game.loadIsland(island)
+            let cells = game.mapCells
+            let coast = CoastlineField(sea: cells.map { $0 == 3 })
+            func tile(_ c: Int, _ r: Int) -> UInt8 {
+                (0..<JCBDiggerGame.mapWidth).contains(c) && (0..<JCBDiggerGame.mapHeight).contains(r) ? cells[r * JCBDiggerGame.mapWidth + c] : 3
+            }
+            for dir in [Direction.up, .left, .down, .right] {
+                let sideways = dir == .left || dir == .right
+                let dc = dir == .left ? -1 : (dir == .right ? 1 : 0), dr = dir == .up ? -1 : (dir == .down ? 1 : 0)
+                var tried = 0
+                var furthestInland: Float = -.infinity
+                for r in 0..<JCBDiggerGame.mapHeight {
+                    for c in 0..<JCBDiggerGame.mapWidth {
+                        // Sea ahead, dry land here and behind for the digger to stand on
+                        guard tile(c + dc, r + dr) == 3, [0, 1, 2, 5].contains(tile(c, r)), [0, 1, 2, 5].contains(tile(c - dc, r - dr)) else { continue }
+                        // Lane is off the map: the player is kept inside the world there
+                        if c + dc < 0 || c + dc >= JCBDiggerGame.mapWidth || r + dr < 0 || r + dr >= JCBDiggerGame.mapHeight { continue }
+                        let top = JCBDiggerGame.worldHeight - r * 32
+                        let probe = JCBTables.playerProbeX[dir.rawValue], sub = JCBTables.playerProbeSubY[dir.rawValue]
+                        // Far enough back that the bucket starts over dry land
+                        let px = c * 16 + 8 - probe, py = top - 16 + sub - (sideways ? 0 : dir.dy.signum() * 24)
+                        XCTAssertNotEqual(game.tileAt(worldX: px + JCBTables.carryOffsetX[dir.rawValue], worldY: py + JCBTables.carryOffsetY[dir.rawValue]), 3)
+                        game._setStateForTesting(
+                            mode: .playing, islandIndex: island, stage: 0,
+                            player: PlayerState(x: px, y: py, facing: dir, frontShovelLowered: false, carriedMeanieSlot: 1),
+                            meanies: [MeanieActor(slot: 1, x: px, y: py, facing: .left, status: .carried)], holes: []
+                        )
+                        let input = InputState(left: dir == .left, right: dir == .right, up: dir == .up, down: dir == .down)
+                        _ = game.consumeVisualEvents()
+                        for _ in 0..<40 where game.mode == .playing && game.meanies[0].status != .dead { game.stepOneTick(input: input) }
+                        XCTAssertEqual(game.meanies[0].status, .dead, "Island \(island) col \(c) row \(r) \(dir)")
+                        tried += 1
+                        // Where the sprite is drawn when it goes in: its body must be touching the water in the picture
+                        let m = game.meanies[0]
+                        let d = coast.distance(x: Float(m.x + 2) * 12.8, y: Float(JCBDiggerGame.worldHeight - m.y + 8) * 2.734375)
+                        furthestInland = max(furthestInland, d)
+                    }
+                }
+                print("island \(island) \(dir): \(tried) shores, furthest inland \(furthestInland) pt")
+                XCTAssertGreaterThan(tried, 0)
+                XCTAssertLessThan(furthestInland, 50, "Island \(island) \(dir): Meanie vanishes too far from the drawn sea")
+            }
+        }
+    }
+
+    /// The drawn waterline may wander, but never far from the tile edges the rules use.
+    func testDrawnCoastlineStaysCloseToTheTileMap() {
+        for (n, island) in JCBDiggerAssets.islands.enumerated() {
+            let sea = island.cells.map { $0 == 3 }
+            let coast = CoastlineField(sea: sea)
+            let w = JCBDiggerGame.mapWidth, h = JCBDiggerGame.mapHeight
+            func isSea(_ c: Int, _ r: Int) -> Bool { c < 0 || r < 0 || c >= w || r >= h || sea[r * w + c] }
+            var worst: Float = 0
+            for r in 0..<h {
+                for c in 0..<w {
+                    let cx = (Float(c) + 0.5) * CoastlineField.tileW, cy = (Float(r) + 0.5) * CoastlineField.tileH
+                    let d = coast.distance(x: cx, y: cy)
+                    XCTAssertEqual(d < 0, isSea(c, r), "Island \(n) col \(c) row \(r) looks wrong: \(d)")
+                    if c + 1 < w, isSea(c, r) != isSea(c + 1, r) { worst = max(worst, abs(coast.distance(x: cx + CoastlineField.tileW / 2, y: cy))) }
+                    if r + 1 < h, isSea(c, r) != isSea(c, r + 1) { worst = max(worst, abs(coast.distance(x: cx, y: cy + CoastlineField.tileH / 2))) }
+                }
+            }
+            print("island \(n): waterline at most \(worst) pt from the tile edge")
+            XCTAssertLessThan(worst, 45)
+        }
     }
 }

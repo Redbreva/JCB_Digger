@@ -462,7 +462,7 @@ public final class JCBDiggerGame {
             let mix = Int(a8 & 0x48) &+ 0x38
             let shifted = (mix << 2)
             let c0 = UInt16(aa) << 1
-            let newAA = UInt8(c0 & 0xFF) | UInt8((shifted >> 7) & 1)
+            let newAA = UInt8(c0 & 0xFF) | UInt8((shifted >> 8) & 1) // carry out of the second ASL A
             let c1 = (UInt16(a9) << 1) | ((c0 >> 8) & 1)
             let newA9 = UInt8(c1 & 0xFF)
             let c2 = (UInt16(a8) << 1) | ((c1 >> 8) & 1)
@@ -533,12 +533,12 @@ public final class JCBDiggerGame {
                 let highBit = Int(nextRandom() & 1)
                 let wy = ry + 0x200 + (highBit << 8)
                 let wx = Int(nextRandom()) + (Int(nextRandom() & 1) << 8)
-                let clampedX = min(max(wx, 16), Self.worldWidth - 24)
-                let clampedY = min(max(wy, 96), Self.worldHeight - 48)
-                let t = tileAt(worldX: clampedX + 2, worldY: clampedY - 8)
-                if t == 0 && (abs(clampedX - player.x) > 30 || abs(clampedY - player.y) > 90) {
-                    meanies[i].x = clampedX
-                    meanies[i].y = clampedY
+                // Off the island: roll again (moving it to the edge would bunch the Meanies up there)
+                guard (16...(Self.worldWidth - 24)).contains(wx), (96...(Self.worldHeight - 48)).contains(wy) else { continue }
+                let t = tileAt(worldX: wx + 2, worldY: wy - 8)
+                if t == 0 && (abs(wx - player.x) > 30 || abs(wy - player.y) > 90) {
+                    meanies[i].x = wx
+                    meanies[i].y = wy
                     meanies[i].facing = Direction(rawValue: Int(nextRandom() & 3)) ?? .left
                     meanies[i].animTimer = Int(nextRandom() % 5) + 1
                     meanies[i].status = .roaming

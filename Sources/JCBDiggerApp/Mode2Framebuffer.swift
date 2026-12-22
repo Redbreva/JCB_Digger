@@ -194,6 +194,45 @@ final class Mode2Framebuffer {
         }
     }
 
+    /// Map View: the whole 20 × 32 island in one screen, 8 × 8 pixels a cell (every fourth pixel of the picture
+    /// down, every fourth across), with markers for the holes, Meanies and digger.
+    func renderMap(game: JCBDiggerGame, blink: Bool) {
+        updatePalette(stage: game.stage)
+        clear(logicalColour: 3)
+        for row in 0..<JCBDiggerGame.mapHeight {
+            for col in 0..<JCBDiggerGame.mapWidth {
+                let sp = JCBDiggerAssets.sprites[24 + Int(min(5, game.mapCells[row * JCBDiggerGame.mapWidth + col]))]
+                for y in 0..<8 {
+                    for x in 0..<8 {
+                        put(col * 8 + x, row * 8 + y, paletteRGBA[Int(sp.pixels[(y * 2) * sp.width + x * 2] & 15)])
+                    }
+                }
+            }
+        }
+        // World bytes and scanlines to map pixels
+        func marker(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ c: (UInt8, UInt8, UInt8)) {
+            let cx = x / 2, cy = Self.height - y / 4
+            for py in -1...h { for px in -1...w {
+                let edge = py < 0 || px < 0 || py == h || px == w
+                put(cx - w / 2 + px, cy - h / 2 + py, edge ? (0, 0, 0) : c)
+            } }
+        }
+        // Frame round the part of the island on screen during play
+        let vx = game.camX / 2, vy = Self.height - (game.camY + 256) / 4
+        for i in 0..<40 { put(vx + i, vy, (255, 255, 255)); put(vx + i, vy + 63, (255, 255, 255)) }
+        for i in 0..<64 { put(vx, vy + i, (255, 255, 255)); put(vx + 39, vy + i, (255, 255, 255)) }
+        for case let hole? in game.holes { marker(hole.x + 3, hole.y - 8, 2, 4, (0, 0, 0)) }
+        for m in game.meanies where m.status != .dead { marker(m.x + 2, m.y - 8, 3, 6, blink ? (255, 0, 255) : (255, 255, 255)) }
+        let p = game.player, side = p.facing == .left || p.facing == .right
+        marker(p.x + (side ? 6 : 3), p.y - (side ? 12 : 20), side ? 7 : 4, side ? 7 : 11, blink ? (255, 255, 0) : (255, 0, 0))
+    }
+
+    private func put(_ x: Int, _ y: Int, _ c: (UInt8, UInt8, UInt8)) {
+        guard x >= 0, x < Self.width, y >= 0, y < Self.height else { return }
+        let o = (y * Self.width + x) * 4
+        pixels[o] = c.0; pixels[o + 1] = c.1; pixels[o + 2] = c.2; pixels[o + 3] = 255
+    }
+
     private func drawJCB(sx: Int, sy: Int, player: PlayerState) {
         let dir = player.facing.rawValue
         let frontIdx = dir | (player.frontShovelLowered ? 0 : 4)

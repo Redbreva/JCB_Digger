@@ -1,13 +1,13 @@
 ---
 title: JCB Digger
-subtitle: macOS Native Edition — Version 1.0
+subtitle: macOS Native Edition — Version 1.1
 cover: ../01_gameplay_hires.png
 cover_alt: JCB Digger 2027 Hi-Res Edition
 palette: 072A14 14803C FAF0B4
 ---
 **JCB Digger** is a faithful native macOS edition of the 1984 **Acornsoft** BBC Micro classic by **Jonathan Griffiths**. Take control of a gleaming yellow JCB 3CX digger across two sunlit islands — clearing overgrowth with your front loader shovel while digging deep pits with your rear backhoe to trap and bury the pursuing Meanies.
 
-Version **1.0** delivers both the full **2027 Hi-Res Diorama** presentation — animated sunlit ocean waves, curved sandy beaches, 3D-shaded terrain, glossy articulated JCB 3CX and Meanies, particle effects, floating score popups, and warm stereo marimba/bass music — and an instant live toggle (**F12** or **G**) back to the authentic **1984 BBC Micro MODE 2** look and sound.
+Version **1.1** delivers both the full **2027 Hi-Res Diorama** presentation — waves breaking on natural sandy shorelines, textured grass, 3D-shaded terrain, a detailed 3D-rendered JCB 3CX with working shovel and backhoe, royal blue Meanies, particle effects, floating score popups, and warm stereo marimba/bass music — and an instant live toggle (**F12** or **G**) back to the authentic **1984 BBC Micro MODE 2** look and sound.
 
 # Background
 
@@ -20,6 +20,7 @@ This native macOS edition preserves both islands, all scoring rules, stage colou
 | ![2027 Hi-Res title screen](../00_title.png) | ![2027 Hi-Res Island 1 gameplay](../01_gameplay_hires.png) |
 |---|---|
 | ![Stage 2 digging and trapped Meanie](../02_digging_hires.png) | ![Authentic 1984 BBC Micro mode (F12)](../03_bbc_micro.png) |
+| ![Map View (F9) in Hi-Res](../06_map_hires.png) | ![Map View (F9) in BBC Micro mode](../07_map_bbc.png) |
 
 # How to Play
 
@@ -42,7 +43,7 @@ You have **two goals** on each island while dodging the surrounding sea and mars
 
 - **Full Island Clear:** **1,000** bonus points (Island 1 has **87** clearable patches; Island 2 has **106**). Clearing all patches swaps you to the other island.
 - **Meanie Bonus:** **100**, **150**, **200**, **250**, and **300** points per Meanie across Stages 1–5.
-- **Lives & Waves:** Start with **3 lives** and earn a one-time **extra life at 1,500 points**. Eliminating all 8 Meanies advances the stage, shifts the island's stage colour, and lets the next wave cross new terrain types.
+- **Lives & Waves:** Start with **3 lives** and earn a one-time **extra life at 1,500 points**. Eliminating all 8 Meanies advances the stage, changes the Meanies' colour in BBC Micro mode (in Hi-Res they stay royal blue), and lets the next wave cross new terrain types.
 
 # The Screen & Function Keys
 
@@ -64,10 +65,14 @@ The game runs in a crisp **4:3 picture (1024 × 768)** above a strip of twelve r
 | F6 | **CONTROLS:** view keyboard and controller bindings and battery level |
 | F7 | **BRIEFING:** quick rules and scoring summary (title screen) |
 | F8 | **CONTROL:** switch between **KEYS** and **JOYSTICK** (title & pause) |
-| F9 | Unused |
+| F9 | **MAP:** see the whole island at once; the game pauses while the map is open |
 | F10 | **FULLSCRN:** toggle full screen |
 | F11 | **END GAME / TITLE:** end the current run and return to the title screen |
 | F12 | **HI-RES:** switch live between **2027 Hi-Res** and **1984 BBC Micro** modes |
+
+## Map View
+
+Press **F9** during play, or while paused, to see the whole island. The game stops while you look. The digger is ringed in yellow and roaming Meanies in red, both drawn larger than life so they are easy to spot (in BBC Micro mode they are flashing blocks: yellow for the digger, magenta for Meanies). The white frame marks the part of the island you were looking at, and any bushes, gravel or thistles still showing are what is left to clear. Press **F9** or **Esc** to go back to where you were.
 
 # Controls & Game Controllers
 
@@ -81,6 +86,7 @@ The keyboard always works. When a DualSense or Xbox controller is connected, pre
 | Front Shovel (Clear / Fill / Scoop) | Hold Shift or E | Hold Cross / A or Square / X |
 | Rear Backhoe (Dig / Deepen Pit) | Tap Space (3× for deep pit) | Tap Circle / B · R1 / RB · R2 / RT |
 | Pause / Resume | P · Delete · Esc · F2 | Options / Menu |
+| Map View | F9 (F9 or Esc to return) | — |
 | Back / Close Page | Esc or same F-key | Circle / B |
 | Sound · Music | F3 / Q · F4 | — |
 | Display · Full Screen | F12 or G · F10 | — |

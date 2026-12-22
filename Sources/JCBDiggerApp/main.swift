@@ -44,17 +44,17 @@ enum SnapshotRunner {
                     round: 0,
                     score: 420,
                     spareLives: 2,
-                    player: PlayerState(x: 0x28, y: 0x84, facing: .right, frontShovelLowered: false, rearBackhoeLowered: false),
+                    player: PlayerState(x: 0x30, y: 0x90, facing: .right, frontShovelLowered: false, rearBackhoeLowered: false),
                     meanies: [
-                        MeanieActor(slot: 1, x: 0x10, y: 0xA4, facing: .right, animTimer: 3, status: .roaming),
+                        MeanieActor(slot: 1, x: 0x28, y: 0xE4, facing: .right, animTimer: 3, status: .roaming),
                         MeanieActor(slot: 2, x: 0x3C, y: 0xC4, facing: .left, animTimer: 1, status: .roaming),
-                        MeanieActor(slot: 3, x: 0x18, y: 0x60, facing: .right, animTimer: 4, status: .roaming),
+                        MeanieActor(slot: 3, x: 0x38, y: 0x54, facing: .right, animTimer: 4, status: .roaming),
                     ],
-                    holes: [HoleState(x: 0x1E, y: 0x84, depth: 2)],
+                    holes: [HoleState(x: 0x24, y: 0x98, depth: 2)],
                     camX: 0,
                     camY: 0
                 )
-                sc.vfx.spawnTerrainClear(wx: 46, wy: 140, tile: 1, points: 20)
+                sc.vfx.spawnTerrainClear(wx: 66, wy: 128, tile: 1, points: 20)
                 sc.vfx.update(dt: 0.14)
             }),
             ("02_digging_hires.png", .modern, { sc in
@@ -97,13 +97,13 @@ enum SnapshotRunner {
                     round: 0,
                     score: 420,
                     spareLives: 2,
-                    player: PlayerState(x: 0x28, y: 0x84, facing: .right, frontShovelLowered: false, rearBackhoeLowered: false),
+                    player: PlayerState(x: 0x30, y: 0x90, facing: .right, frontShovelLowered: false, rearBackhoeLowered: false),
                     meanies: [
-                        MeanieActor(slot: 1, x: 0x10, y: 0xA4, facing: .right, animTimer: 3, status: .roaming),
+                        MeanieActor(slot: 1, x: 0x28, y: 0xE4, facing: .right, animTimer: 3, status: .roaming),
                         MeanieActor(slot: 2, x: 0x3C, y: 0xC4, facing: .left, animTimer: 1, status: .roaming),
-                        MeanieActor(slot: 3, x: 0x18, y: 0x60, facing: .right, animTimer: 4, status: .roaming),
+                        MeanieActor(slot: 3, x: 0x38, y: 0x54, facing: .right, animTimer: 4, status: .roaming),
                     ],
-                    holes: [HoleState(x: 0x1E, y: 0x84, depth: 2)],
+                    holes: [HoleState(x: 0x24, y: 0x98, depth: 2)],
                     camX: 0,
                     camY: 0
                 )
@@ -113,6 +113,14 @@ enum SnapshotRunner {
             }),
             ("05_high_scores.png", .modern, { sc in
                 sc.game.showHighScores()
+            }),
+            ("06_map_hires.png", .modern, { sc in
+                sc.game.startNewGame()
+                sc.toggleMap()
+            }),
+            ("07_map_bbc.png", .micro, { sc in
+                sc.game.startNewGame()
+                sc.toggleMap()
             }),
         ]
 
@@ -276,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, GameSceneHost {
         let input = InputManager()
         let audio = AudioEngine()
         let scene = GameScene(renderer: renderer, audio: audio, input: input)
+        for _ in 0..<Int.random(in: 0..<8000) { scene.game.nextRandom() } // a different start each launch
         scene.host = self
         self.input = input
         self.scene = scene

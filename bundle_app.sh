@@ -19,8 +19,8 @@ if [[ ! -x "$BIN_PATH" ]]; then
 fi
 
 APP_NAME="JCB Digger.app"
-VERSION="1.0.0"
-BUILD_NUM="2"
+VERSION="1.1.0"
+BUILD_NUM="3"
 
 WORK="$(mktemp -d)"
 APP="$WORK/$APP_NAME"
@@ -28,6 +28,10 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN_PATH" "$APP/Contents/MacOS/JCBDiggerApp"
 chmod +x "$APP/Contents/MacOS/JCBDiggerApp"
+
+# Rendered Hi-Res digger & Meanie sprites (tools/hires_sprites)
+mkdir -p "$APP/Contents/Resources/HiRes"
+cp Sources/JCBDiggerApp/Resources/HiRes/* "$APP/Contents/Resources/HiRes/"
 
 mkdir -p assets
 if [[ ! -f "assets/AppIcon.png" || "$BIN_PATH" -nt "assets/AppIcon.png" ]]; then
