@@ -1,13 +1,13 @@
 ---
 title: JCB Digger
-subtitle: macOS Native Edition — Version 1.1
+subtitle: macOS Native Edition — Version 1.2
 cover: ../01_gameplay_hires.png
 cover_alt: JCB Digger 2027 Hi-Res Edition
 palette: 072A14 14803C FAF0B4
 ---
 **JCB Digger** is a faithful native macOS edition of the 1984 **Acornsoft** BBC Micro classic by **Jonathan Griffiths**. Take control of a gleaming yellow JCB 3CX digger across two sunlit islands — clearing overgrowth with your front loader shovel while digging deep pits with your rear backhoe to trap and bury the pursuing Meanies.
 
-Version **1.1** delivers both the full **2027 Hi-Res Diorama** presentation — waves breaking on natural sandy shorelines, textured grass, 3D-shaded terrain, a detailed 3D-rendered JCB 3CX with working shovel and backhoe, royal blue Meanies, particle effects, floating score popups, and warm stereo marimba/bass music — and an instant live toggle (**F12** or **G**) back to the authentic **1984 BBC Micro MODE 2** look and sound.
+This edition delivers both the full **2027 Hi-Res Diorama** presentation — waves breaking on natural sandy shorelines, textured grass, 3D-shaded terrain, a detailed 3D-rendered JCB 3CX with working shovel and backhoe, royal blue Meanies, particle effects, floating score popups, and warm stereo marimba/bass music — and an instant live toggle (**F12** or **G**) back to the authentic **1984 BBC Micro MODE 2** look and sound.
 
 # Background
 
@@ -94,7 +94,7 @@ The keyboard always works. When a DualSense or Xbox controller is connected, pre
 
 # Display, Audio & Saves
 
-- **Display Modes:** Press **F12** (or **G**) at any time to switch live between **2027 Hi-Res Diorama** (animated ocean, smooth 60 FPS motion, 3D artwork, subtle HDR bloom) and the authentic **1984 BBC Micro MODE 2** display. Press **F10** to toggle full screen.
+- **Display Modes:** Press **F12** (or **G**) at any time to switch live between **2027 Hi-Res Diorama** (animated ocean, smooth 60 FPS motion, 3D artwork, subtle HDR bloom) and the authentic **1984 BBC Micro MODE 2** display. Press **F10** to toggle full screen. The first time you play, the game starts in the BBC Micro picture; after that it starts in whichever you used last.
 - **Audio:** Stereo sound effects (**F3** / `Q`) and music (**F4**) adapt automatically to the selected mode — warm marimba, acoustic bass, diesel purr, and earthy foley in Hi-Res, authentic 3-tone and noise chip audio in BBC mode.
 - **Top Eight High Scores:** Saved automatically in `~/Library/Application Support/JCB Digger/highscores.json` (default table seeded to **Acornsoft** at **1,000 points**, matching the 1984 original).
 

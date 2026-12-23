@@ -1,4 +1,4 @@
-# JCB Digger — v1.1 (2027 Hi-Res & BBC Micro Edition for macOS)
+# JCB Digger — v1.2 (2027 Hi-Res & BBC Micro Edition for macOS)
 
 A native macOS port of **JCB Digger**, Jonathan Griffiths' 1984 Acornsoft classic for the BBC Micro. Play it with new 3D-rendered artwork, or press **F12** at any time for the authentic 1984 BBC Micro look and sound.
 
@@ -14,6 +14,12 @@ You drive a JCB digger around an island overrun with bushes, gravel, thistles an
 2. **Get rid of the Meanies.** Dig a pit with the backhoe, wait for one to fall in, then fill in the hole. Or scoop one up in the shovel and tip it into the sea.
 
 Clear the whole island for a 1,000-point bonus and a move to the other island. Deal with all eight Meanies and you go up a stage, where the next ones can cross more kinds of ground. You start with three lives and earn an extra one at 1,500 points.
+
+## What's New in v1.2
+
+- **The game starts in the BBC Micro picture the first time** you play, in place of Hi-Res. After that it starts in whichever you last chose with `F12`, as before; a choice you have already saved is kept.
+
+The game is unchanged.
 
 ## Gallery
 

@@ -2,13 +2,14 @@
 # Usage: ./package_release.sh [version]   -> .dmg, .zip and checksums in ~/Developer/Builds/JCB_Digger/dist
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${1:-1.1}"
+VERSION="${1:-1.2}"
 NAME="JCB_Digger-v${VERSION}-macOS-arm64"
 BUILD_DIR="${JCB_BUILD_DIR:-$HOME/Developer/Builds/JCB_Digger}"
 DIST="$BUILD_DIR/dist"
 APP="$BUILD_DIR/JCB Digger.app"
 
 ./bundle_app.sh
+python3 docs/guide/build_guide.py
 GUIDE="JCB_Digger_UserGuide.pdf"
 
 mkdir -p "$DIST"

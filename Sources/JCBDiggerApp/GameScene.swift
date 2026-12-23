@@ -84,7 +84,7 @@ final class GameScene {
     let vfx = VFXEngine()
     var controllerSession: BBCControllerSession { input.controllerSession }
 
-    var displayMode: DisplayMode = .modern {
+    var displayMode: DisplayMode = .micro {
         didSet {
             audio.hiResMode = (displayMode == .modern)
             UserDefaults.standard.set(displayMode.rawValue, forKey: "displayMode")
@@ -118,7 +118,7 @@ final class GameScene {
            let mode = DisplayMode(rawValue: saved) {
             self.displayMode = mode
         } else {
-            self.displayMode = .modern
+            self.displayMode = .micro   // Classic the first time the game is run
         }
         audio.hiResMode = (self.displayMode == .modern)
 
@@ -521,7 +521,7 @@ final class GameScene {
                 p.text("ACORNSOFT · 1984", x: 20, y: 5, size: 12, align: .left, color: Self.bbcMuted)
                 p.text("AUTHENTIC 1984 BBC MICRO MODE 2 · F12 FOR HI-RES",
                        x: Self.picW * 0.5, y: 5, size: 11, align: .center, color: Self.bbcCyan)
-                p.text("v1.1", x: Self.picW - 20, y: 5, size: 12, align: .right, color: Self.bbcYellow)
+                p.text("v1.2", x: Self.picW - 20, y: 5, size: 12, align: .right, color: Self.bbcYellow)
             }
         }
 
@@ -898,7 +898,7 @@ final class GameScene {
         p.rect(x: 80, y: 548, w: 864, h: 138, color: Self.bbcBlue)
         p.border(x: 80, y: 548, w: 864, h: 138, t: 4, color: Self.bbcYellow)
         p.text("JCB DIGGER", x: Self.picW * 0.5, y: 598, size: 70, style: .display, align: .center, color: Self.bbcYellow)
-        p.text("ACORNSOFT  ·  BBC MICRO 1984  ·  v1.1", x: Self.picW * 0.5, y: 562, size: 15, style: .mono, align: .center, color: Self.bbcWhite)
+        p.text("ACORNSOFT  ·  BBC MICRO 1984  ·  v1.2", x: Self.picW * 0.5, y: 562, size: 15, style: .mono, align: .center, color: Self.bbcWhite)
 
         let tileY: Float = 412
         for c in 0..<12 {
