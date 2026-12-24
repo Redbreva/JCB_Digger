@@ -56,6 +56,44 @@ private struct PictureBatch {
     }
 }
 
+extension PictureBatch: BBCFrameDrawer {
+    mutating func bbcRect(x: Float, y: Float, w: Float, h: Float, color: BBCRGBA) { rect(x: x, y: y, w: w, h: h, color: color) }
+    mutating func bbcCenteredText(_ text: String, x: Float, y: Float, size: Float, color: BBCRGBA) {
+        self.text(text, x: x, y: y, size: size, align: .center, color: color)
+    }
+}
+
+/// The island behind the BBC title pages: a digger at work beside a pit, with Meanies about.
+private final class TitleScene {
+    let game: JCBDiggerGame
+
+    init(highScores: JCBDiggerHighScoreStore) {
+        game = JCBDiggerGame(highScores: highScores)
+        pose(step: 0)
+    }
+
+    private var step = -1
+
+    func animate(_ time: Float) {
+        let now = Int(time * 6)
+        if now != step { step = now; pose(step: now) }
+    }
+
+    private func pose(step: Int) {
+        game._setStateForTesting(
+            mode: .title, islandIndex: 0, stage: 0, round: 0, score: 0, spareLives: 2,
+            player: PlayerState(x: 0x30, y: 0x90, facing: .right, frontShovelLowered: false, rearBackhoeLowered: false),
+            meanies: [
+                MeanieActor(slot: 1, x: 0x24, y: 0xB4, facing: .right, animTimer: step % 8, status: .roaming),
+                MeanieActor(slot: 2, x: 0x46, y: 0xA0, facing: .left, animTimer: (step + 3) % 8, status: .roaming),
+                MeanieActor(slot: 3, x: 0x40, y: 0x74, facing: .left, animTimer: (step + 5) % 8, status: .roaming),
+            ],
+            holes: [HoleState(x: 0x22, y: 0x88, depth: 2)],
+            camX: 0, camY: 0
+        )
+    }
+}
+
 final class GameScene {
     static let picW: Float = 1024
     static let picH: Float = 768
@@ -81,6 +119,7 @@ final class GameScene {
     let input: InputManager
     let game: JCBDiggerGame
     let fb = Mode2Framebuffer()
+    private lazy var titleScene = TitleScene(highScores: game.highScores)
     let vfx = VFXEngine()
     var controllerSession: BBCControllerSession { input.controllerSession }
 
@@ -340,6 +379,7 @@ final class GameScene {
         if confirmNow && !prevConfirmPressed {
             if game.mode == .title || game.mode == .paused || game.mode == .gameOver || game.mode == .highScores || game.mode == .controls {
                 handleConfirm()
+                input.dropStartButton()
             }
         }
         prevConfirmPressed = confirmNow
@@ -460,8 +500,11 @@ final class GameScene {
                 frame.playfieldRGBA = fb.pixels
                 frame.showPlayfield = true
             } else {
-                frame.showPlayfield = false
-                p.rect(x: 0, y: 0, w: Self.picW, h: Self.picH, color: color(0.0, 0.0, 0.04))
+                // The title pages stand over a scene from the game
+                titleScene.animate(animTime)
+                fb.render(game: titleScene.game)
+                frame.playfieldRGBA = fb.pixels
+                frame.showPlayfield = true
             }
         }
 
@@ -521,7 +564,6 @@ final class GameScene {
                 p.text("ACORNSOFT · 1984", x: 20, y: 5, size: 12, align: .left, color: Self.bbcMuted)
                 p.text("AUTHENTIC 1984 BBC MICRO MODE 2 · F12 FOR HI-RES",
                        x: Self.picW * 0.5, y: 5, size: 11, align: .center, color: Self.bbcCyan)
-                p.text("v1.2", x: Self.picW - 20, y: 5, size: 12, align: .right, color: Self.bbcYellow)
             }
         }
 
@@ -867,7 +909,7 @@ final class GameScene {
 
         // Start prompt: a glowing pill with the key picked out
         let pulse = 0.5 + 0.5 * sinf(animTime * 2.4)
-        let by: Float = 104
+        let by: Float = 130
         p.pill(x: mid - 156 - 3 * pulse, y: by - 4 - 3 * pulse, w: 312 + 6 * pulse, h: 48 + 6 * pulse, color: color(1.0, 0.82, 0.20, 0.20 + 0.25 * pulse))
         p.pill(x: mid - 152, y: by, w: 304, h: 40, color: color(1.0, 0.80, 0.10))
         let ink = color(0.10, 0.07, 0.02)
@@ -876,63 +918,41 @@ final class GameScene {
         p.text("SPACE", x: mid - 13, y: by + 14, size: 16, style: .uiHeavy, align: .center, color: color(1.0, 0.86, 0.30), tracking: 1)
         p.text("TO PLAY", x: mid + 126, y: by + 13, size: 18, style: .ui, align: .right, color: ink, tracking: 1)
 
-        // How to play, in one line each
-        let tips: [(Float, String, String)] = [
-            (190, "CLEAR", "Hold Shift and drive"),
-            (512, "TRAP AND BURY", "Tap Space × 3, then hold Shift"),
-            (834, "SCOOP", "Shift into a Meanie, dump it at sea"),
-        ]
-        for (x, heading, how) in tips {
-            p.text(heading, x: x, y: 68, size: 16, style: .uiHeavy, align: .center, color: Self.bbcYellow, tracking: 1.6)
-            p.text(how, x: x, y: 47, size: 14, style: .ui, align: .center, color: warm)
+        // The best three scores, and where to find the other pages
+        let top = game.highScores.entries.prefix(3), first: Float = 98
+        for (i, e) in top.enumerated() {
+            let y = first - Float(i) * 24, c = i == 0 ? Self.bbcYellow : warm
+            p.text("\(i + 1).", x: mid - 150, y: y, size: 17, style: .uiHeavy, color: c)
+            p.text(e.name, x: mid - 118, y: y, size: 17, style: .uiHeavy, color: c, tracking: 0.6)
+            p.text(String(format: "%06d", e.score), x: mid + 150, y: y, size: 17, style: .uiHeavy, align: .right, color: c, tracking: 0.6)
         }
-        p.rect(x: 350, y: 46, w: 1, h: 38, color: color(1, 1, 1, 0.28))
-        p.rect(x: 673, y: 46, w: 1, h: 38, color: color(1, 1, 1, 0.28))
-
-        let faint = color(1.0, 0.95, 0.88, 0.72)
-        p.text("Original game by Jonathan Griffiths, Acornsoft 1984", x: 28, y: 16, size: 12, style: .ui, color: faint)
-        p.text(String(format: "HIGH SCORE  %06d", game.highScores.highest), x: Self.picW - 28, y: 16, size: 13, style: .uiHeavy, align: .right, color: warm, tracking: 0.8)
+        p.text("F5 HIGH SCORES   ·   F6 CONTROLS   ·   F7 BRIEFING", x: mid, y: 18, size: 13, style: .ui, align: .center,
+               color: color(1.0, 0.95, 0.88, 0.8), tracking: 1)
     }
 
+    /// The BBC title: the game's own picture, with the title, the prompt and the best three scores over it.
     private func drawBBCTitle(_ p: inout PictureBatch) {
-        p.rect(x: 80, y: 548, w: 864, h: 138, color: Self.bbcBlue)
-        p.border(x: 80, y: 548, w: 864, h: 138, t: 4, color: Self.bbcYellow)
-        p.text("JCB DIGGER", x: Self.picW * 0.5, y: 598, size: 70, style: .display, align: .center, color: Self.bbcYellow)
-        p.text("ACORNSOFT  ·  BBC MICRO 1984  ·  v1.2", x: Self.picW * 0.5, y: 562, size: 15, style: .mono, align: .center, color: Self.bbcWhite)
+        let mid = Self.picW * 0.5
+        let y = Self.bbcYellow, w = Self.bbcWhite, r = Self.bbcRed
+        TitlePanel.bbcTitle("JCB DIGGER", into: &p, cx: mid, cy: 628, width: 800, maxPixel: 13)
+        BBCTitle.draw("JCB DIGGER", into: &p, cx: mid, cy: 628, width: 800, maxPixel: 13, rows: [y, y, y, y, w, r, r, r])
 
-        let tileY: Float = 412
-        for c in 0..<12 {
-            let tileName = (c == 0 || c == 11) ? "tile_sea" : ((c == 4 || c == 8) ? "tile_undergrowth" : "tile_grass")
-            p.sprite(tileName, x: 160 + Float(c) * 64, y: tileY, w: 64, h: 32)
-            if c > 0 && c < 11 {
-                p.sprite(c == 6 ? "tile_scrub" : "tile_grass", x: 160 + Float(c) * 64, y: tileY - 32, w: 64, h: 32)
-            }
+        func backed(_ s: String, y: Float, size: Float, color c: RGBA, shown: Bool = true) {
+            TitlePanel.line(into: &p, cx: mid, y: y, width: p.batch.textWidth(s, size: size, style: .mono), size: size, style: .solid)
+            if shown { p.text(s, x: mid, y: y, size: size, style: .mono, align: .center, color: c) }
         }
-        let bob = sinf(animTime * 4.0) * 3.0
-        p.sprite("jcb_full", x: 350, y: 452 + bob, w: 192, h: 108)
-        p.sprite("hole_deep", x: 560, y: 404, w: 68, h: 42)
-        p.sprite("meanie_left", x: 690, y: 444 - bob, w: 64, h: 64)
+        backed("CLEAR THE ISLANDS.  BURY THE MEANIES.", y: 548, size: 17, color: Self.bbcCyan)
+        backed("PRESS SPACE OR F1 TO PLAY", y: 272, size: 22, color: y, shown: sinf(animTime * 5.0) > -0.25)
 
-        // 3-column at-a-glance objective legend
-        let cols: [(Float, String, String, String, RGBA)] = [
-            (204, "1. CLEAR OVERGROWTH", "HOLD SHIFT + DRIVE", "+20 / +30 / +40 PTS", Self.bbcGreen),
-            (512, "2. TRAP & BURY", "TAP SPACE x3, THEN SHIFT", "+100 TO +300 PTS", Self.bbcCyan),
-            (820, "3. SCOOP TO SEA", "HOLD SHIFT INTO MEANIE", "DUMP IN WATER", Self.bbcYellow),
-        ]
-        for (cx, heading, action, reward, col) in cols {
-            p.rect(x: cx - 140, y: 234, w: 280, h: 104, color: color(0.02, 0.06, 0.14, 0.90))
-            p.border(x: cx - 140, y: 234, w: 280, h: 104, t: 2, color: col)
-            p.text(heading, x: cx, y: 306, size: 13, style: .mono, align: .center, color: col)
-            p.text(action, x: cx, y: 278, size: 11, style: .mono, align: .center, color: Self.bbcWhite)
-            p.text(reward, x: cx, y: 250, size: 11, style: .mono, align: .center, color: Self.bbcYellow)
+        let top = game.highScores.entries.prefix(3), first: Float = 202
+        if !top.isEmpty { TitlePanel.rows(into: &p, cx: mid, first: first, last: first - Float(top.count - 1) * 26, width: 380, style: .solid) }
+        for (i, e) in top.enumerated() {
+            let ry = first - Float(i) * 26
+            p.text("\(i + 1).", x: mid - 166, y: ry, size: 18, color: Self.bbcCyan)
+            p.text(e.name, x: mid - 126, y: ry, size: 18, color: w)
+            p.text("\(e.score)", x: mid + 166, y: ry, size: 18, align: .right, color: w)
         }
-
-        let blink = sinf(animTime * 5.0) > -0.25
-        if blink {
-            p.text("PRESS SPACE OR F1 TO START", x: Self.picW * 0.5, y: 162, size: 22, style: .mono, align: .center, color: Self.bbcYellow)
-        }
-        p.text("F5 HI-SCORES  ·  F6 CONTROLS  ·  F7 BRIEFING  ·  F12 HI-RES/BBC", x: Self.picW * 0.5, y: 108, size: 13, style: .mono, align: .center, color: Self.bbcWhite)
-        p.text("ORIGINAL BY JONATHAN GRIFFITHS (1984)", x: Self.picW * 0.5, y: 66, size: 13, style: .mono, align: .center, color: Self.bbcMuted)
+        backed("F5 HIGH SCORES   ·   F6 CONTROLS   ·   F7 BRIEFING", y: 72, size: 14, color: w)
     }
 
     private func drawHighScoresPanel(_ p: inout PictureBatch) {
@@ -1016,9 +1036,10 @@ final class GameScene {
             ("  ·  Or scoop a roaming Meanie and dump it in the sea.", Self.bbcWhite),
             ("  ·  Bury/Drown: 100 / 150 / 200 / 250 / 300 pts by stage.", Self.bbcYellow),
             ("Extra JCB life awarded once at 1,500 points (3 starting lives).", Self.bbcMagenta),
+            ("Original game by Jonathan Griffiths, Acornsoft 1984.", Self.bbcMuted),
         ]
         for (i, pair) in lines.enumerated() {
-            let y = Float(544 - i * 33)
+            let y = Float(544 - i * 32)
             p.text(pair.0, x: 156, y: y, size: 15, style: .mono, align: .left, color: pair.1)
         }
         p.text("PRESS F7 OR ESC TO RETURN", x: Self.picW * 0.5, y: 124, size: 14, style: .mono, align: .center, color: Self.bbcMuted)

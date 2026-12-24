@@ -2,7 +2,7 @@
 # Usage: ./package_release.sh [version]   -> .dmg, .zip and checksums in ~/Developer/Builds/JCB_Digger/dist
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION="${1:-1.2}"
+VERSION="${1:-1.3}"
 NAME="JCB_Digger-v${VERSION}-macOS-arm64"
 BUILD_DIR="${JCB_BUILD_DIR:-$HOME/Developer/Builds/JCB_Digger}"
 DIST="$BUILD_DIR/dist"

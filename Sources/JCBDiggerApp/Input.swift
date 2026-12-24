@@ -11,6 +11,10 @@ final class InputManager {
     /// Prevents the Spacebar used to start the game from immediately firing a dig on frame 1.
     private var ignoreBackhoeUntilReleased = false
 
+    /// The controller's A has just started the game, and must be let go before it works the shovel.
+    func dropStartButton() { ignoreAUntilReleased = true }
+    private var ignoreAUntilReleased = false
+
     let controllerMonitor = BBCControllerMonitor(startDiscovery: true)
     let controllerSession: BBCControllerSession
 
@@ -140,7 +144,8 @@ final class InputManager {
                 case .down: down = true
                 }
             }
-            if pad.buttonA.isPressed || pad.buttonX.isPressed {
+            if !pad.buttonA.isPressed { ignoreAUntilReleased = false }
+            if (pad.buttonA.isPressed && !ignoreAUntilReleased) || pad.buttonX.isPressed {
                 shovelHeld = true
             }
             if pad.buttonB.isPressed || pad.rightShoulder.isPressed || pad.rightTrigger.value > 0.45 {

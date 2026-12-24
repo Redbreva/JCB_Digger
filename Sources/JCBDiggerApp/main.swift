@@ -108,6 +108,8 @@ enum SnapshotRunner {
                     camY: 0
                 )
             }),
+            ("08_title_bbc.png", .micro, { _ in }),
+            ("09_briefing.png", .modern, { $0.pressKey(7) }),
             ("04_controls.png", .modern, { sc in
                 sc.game.showControls()
             }),

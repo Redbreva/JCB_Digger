@@ -1,6 +1,6 @@
 ---
 title: JCB Digger
-subtitle: macOS Native Edition — Version 1.2
+subtitle: macOS Native Edition — Version 1.3
 cover: ../01_gameplay_hires.png
 cover_alt: JCB Digger 2027 Hi-Res Edition
 palette: 072A14 14803C FAF0B4
